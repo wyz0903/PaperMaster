@@ -11,7 +11,7 @@ let window;
 let importing = false;
 const root = path.resolve(__dirname, '..');
 const page = pathToFileURL(path.join(__dirname, 'index.html')).href;
-const operations = new Set(['stats', 'list', 'search', 'get', 'read', 'update', 'save_analysis', 'duplicates', 'trash', 'restore', 'history', 'replace_document', 'delete_documents', 'empty_trash']);
+const operations = new Set(['stats', 'list', 'search', 'get', 'read']);
 
 function agentExecutable() {
   return path.join(process.resourcesPath, 'papermaster-agent', 'papermaster-agent.exe');
@@ -62,44 +62,22 @@ async function initialize() {
     await fs.writeFile(target.filePath, text, 'utf8');
     return true;
   });
-  ipcMain.handle('replacement-file', async event => {
-    validateSender(event);
-    if (importing) throw new Error('已有文献导入任务正在进行。');
-    importing = true;
-    try {
-      const selected = await dialog.showOpenDialog(window, { title: '选择新版文献', properties: ['openFile'], filters: [{ name: 'PDF 文献', extensions: ['pdf'] }] });
-      if (selected.canceled) return null;
-      return await backend.request('import_pdf', { path: selected.filePaths[0] });
-    } finally { importing = false; }
-  });
-  ipcMain.handle('connection', async event => {
-    validateSender(event);
-    const status = await backend.request('stats');
-    return [
-      'PaperMaster 通过命令行接口供智能体调用。',
-      '',
-      `文献库位置：${status.library}`,
-      '命令行可执行文件：papermaster-agent.exe',
-      '将可执行文件所在目录加入 PATH，并创建名为 papermaster 的包装脚本，或按技能说明使用 PAPERMASTER_EXE。',
-      '',
-      'Claude Code：安装用户级技能 papermaster 后，新会话中直接提出文献任务即可。',
-      'Codex：安装技能 papermaster 后，新会话中直接提出文献任务即可。',
-      '技能内的 references/agent-usage.md 是完整用法。',
-      '',
-      '命令行示例：',
-      'papermaster stats',
-      'papermaster search "energy tank" --scope all',
-      'papermaster read 0029 --first 4',
-    ].join('\n');
-  });
   ipcMain.handle('reveal', async (event, identifier) => {
     validateSender(event);
     const record = await backend.request('get', { identifier, include_analysis: false });
-    if (record.file_path) shell.showItemInFolder(record.file_path);
+    if (!record.file_path) throw new Error('这篇文献没有可显示的 PDF 文件。');
+    shell.showItemInFolder(record.file_path);
+  });
+  ipcMain.handle('open-document', async (event, identifier) => {
+    validateSender(event);
+    const record = await backend.request('get', { identifier, include_analysis: false });
+    if (!record.file_path) throw new Error('这篇文献没有可打开的 PDF 文件。');
+    const error = await shell.openPath(record.file_path);
+    if (error) throw new Error(`无法打开 PDF：${error}`);
   });
 
-  window = new BrowserWindow({ title: 'PaperMaster · 文献数据库', width: 1500, height: 960, minWidth: 1080, minHeight: 700,
-    backgroundColor: '#f4f5f7', show: true,
+  window = new BrowserWindow({ title: 'PaperMaster 文献索引', width: 1480, height: 920, minWidth: 1100, minHeight: 720,
+    backgroundColor: '#e6e8e1', show: true,
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event, url) => { if (url !== page) event.preventDefault(); });

@@ -4,60 +4,132 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; frame-src 'none'; connect-src 'none'">
-  <title>PaperMaster · 文献数据库</title>
+  <title>PaperMaster 文献索引</title>
   <link rel="stylesheet" href="styles.css">
   <script defer src="renderer.js"></script>
 </head>
 <body>
-  <header class="toolbar">
-    <div class="brand"><span class="brand-icon">P</span><div><strong>PaperMaster</strong><small>文献数据库与知识库</small></div></div>
-    <div class="search-box"><span aria-hidden="true">⌕</span><input id="query" type="search" placeholder="输入文献编号、题名或研究关键词…" aria-label="检索文献数据库"><kbd>Ctrl F</kbd></div>
-    <button id="import" class="primary">＋ 导入文献</button>
-    <button id="refresh" title="刷新数据库（F5）">↻ 刷新</button>
-  </header>
-  <div class="workspace">
-    <aside class="sidebar">
-      <div class="section-label">文献数据库</div>
-      <nav>
-        <button data-view="active" class="nav-item selected"><span aria-hidden="true">▤</span>全部文献 <b id="active-count">—</b></button>
-        <button data-view="duplicates" class="nav-item"><span aria-hidden="true">⧉</span>重复候选</button>
-        <button data-view="trashed" class="nav-item"><span aria-hidden="true">▱</span>回收站 <b id="trash-count">—</b></button>
-      </nav>
-      <div class="sidebar-bottom"><p>以原文为依据<br>让知识可以追溯</p><button id="connection">智能体接入</button><small id="library-path" title="文献库位置"></small></div>
+  <div class="app">
+    <aside class="rail" aria-label="文献库">
+      <header class="brand">
+        <h1>PaperMaster</h1>
+        <p>文献索引</p>
+      </header>
+      <dl class="library-stats">
+        <div><dt>文献</dt><dd id="active-count">—</dd></div>
+        <div><dt>分析记录</dt><dd id="analyzed-count">—</dd></div>
+        <div><dt>原文页</dt><dd id="page-count">—</dd></div>
+      </dl>
+      <div class="rail-actions">
+        <button id="import" class="button primary" type="button">导入 PDF</button>
+        <button id="refresh" class="button" type="button" title="刷新数据库（F5）">刷新</button>
+      </div>
+      <footer class="library-location">
+        <span>数据库位置</span>
+        <p id="library-path" title="文献库位置"></p>
+      </footer>
     </aside>
-    <main class="records">
-      <div class="records-heading"><div><h1 id="view-title">全部文献</h1><p id="view-description">按当前研究问题检索文献与证据。</p></div><button id="empty-trash" class="danger" hidden>清空回收站</button><button id="export">导出引用</button></div>
-      <div class="filters"><label>检索范围 <select id="scope"><option value="all">全部内容</option><option value="metadata">书目信息</option><option value="fulltext">原文全文</option><option value="analysis">知识记录</option></select></label><label class="check"><input id="literal" type="checkbox">精确检索</label><span id="search-note"></span></div>
-      <div class="table-container"><table><colgroup><col class="number-column"><col class="title-column"><col class="authors-column"><col class="year-column"><col class="publication-column"></colgroup><thead><tr><th>编号</th><th>题名</th><th>作者</th><th>年份</th><th class="publication-cell">出版载体</th></tr></thead><tbody id="documents"></tbody></table><div id="empty" hidden>没有找到匹配的文献。</div></div>
-      <footer class="pagination"><span id="result-count">正在读取数据库…</span><div><button id="previous" disabled>上一页</button><span id="page-label"></span><button id="next" disabled>下一页</button></div></footer>
-    </main>
-    <div class="resize-handle" id="resize-handle" role="separator" aria-label="调整文献详情宽度"></div>
-    <aside class="details">
-      <div id="no-selection"><span aria-hidden="true">▤</span><h2>选择一篇文献</h2><p>在列表中选择文献，查看书目信息、知识记录与原文证据。</p></div>
-      <div id="selected-record" hidden>
-        <div class="record-heading"><div class="record-identity"><span class="eyebrow">文献记录</span><code id="document-id" title="文献编号，可用于检索和引用"></code></div><h2 id="detail-title"></h2><div class="record-summary" id="coverage"></div></div>
-        <div class="tabs" role="tablist"><button class="tab selected" data-tab="information">书目信息</button><button class="tab" data-tab="knowledge">知识记录</button><button class="tab" data-tab="evidence">原文证据</button></div>
-        <div class="detail-content">
-          <section id="information" class="tab-panel">
-            <form id="metadata-form">
-              <label>题名<textarea name="title" rows="2" required></textarea></label>
-              <label>作者 <small>多位作者请用分号分隔</small><textarea name="authors" rows="2"></textarea></label>
-              <div class="form-row"><label>出版年份<input name="year" type="number" min="1000" max="2200"></label><label>文献版本<select name="version_type"><option value="unknown">尚未确认</option><option value="published">正式出版版</option><option value="accepted">录用稿</option><option value="preprint">预印本</option></select></label></div>
-              <label>出版载体<input name="venue" placeholder="期刊、会议或预印本平台"></label>
-              <label>数字对象标识符（DOI）<input name="doi" placeholder="尚未记录"></label>
-              <label>原文摘要<textarea name="abstract" rows="6"></textarea></label>
-              <details><summary>编辑扩展元数据（metadata）</summary><p class="panel-note">编辑 JSON 对象。同名书目字段以本页上方表单为准；文献编号和文件路径由程序维护。保存时会保留修改历史。</p><label>扩展元数据<textarea name="metadata" rows="14" spellcheck="false"></textarea></label></details>
-            </form>
-          </section>
-          <section id="knowledge" class="tab-panel" hidden><div class="panel-note">智能体分析与原文摘要分别保存。每条证据始终对应其原始文献版本。</div><div id="knowledge-content"></div></section>
-          <section id="evidence" class="tab-panel" hidden><div class="panel-note">以下内容来自当前检索结果或知识记录所引用的原文物理页。</div><div id="evidence-content"></div></section>
+
+    <main class="catalog" aria-label="文献目录">
+      <header class="catalog-header">
+        <div class="search-field">
+          <svg class="search-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><circle cx="8.5" cy="8.5" r="5.5"></circle><path d="m12.5 12.5 4 4"></path></svg>
+          <input id="query" type="search" placeholder="检索题名、作者、摘要或原文" aria-label="检索文献">
+          <button id="clear-query" class="clear-query" type="button" aria-label="清除检索" hidden>清除</button>
         </div>
-        <footer class="record-actions"><button id="save" class="primary" type="submit" form="metadata-form">保存修改</button><button type="button" id="reveal">定位原文件</button><button id="replace">替换版本</button><button class="danger" id="trash">移入回收站</button><button id="delete" class="danger" hidden>永久删除</button></footer>
+        <div class="search-options">
+          <div class="scope" role="group" aria-label="检索范围">
+            <button type="button" data-scope="all" class="selected" aria-pressed="true">全部</button>
+            <button type="button" data-scope="metadata" aria-pressed="false">书目</button>
+            <button type="button" data-scope="fulltext" aria-pressed="false">原文</button>
+            <button type="button" data-scope="analysis" aria-pressed="false">分析</button>
+          </div>
+          <label class="literal"><input id="literal" type="checkbox">精确检索</label>
+          <span id="search-note"></span>
+        </div>
+      </header>
+
+      <div class="catalog-heading">
+        <div>
+          <h2 id="view-title">全部文献</h2>
+          <p id="view-description">按题名、作者、摘要与原文检索。</p>
+        </div>
+        <span id="result-count">正在读取…</span>
+      </div>
+
+      <div class="table-container">
+        <table aria-label="文献列表">
+          <colgroup><col class="id-column"><col><col class="year-column"></colgroup>
+          <thead><tr><th scope="col">编号</th><th scope="col">文献</th><th scope="col">年份</th></tr></thead>
+          <tbody id="documents"></tbody>
+        </table>
+        <div id="empty" class="empty" hidden>
+          <h3>没有匹配的文献</h3>
+          <p>调整检索词或检索范围后重试。</p>
+          <button id="clear-search" class="button" type="button">清除检索</button>
+        </div>
+      </div>
+
+      <footer class="pagination">
+        <span id="page-label"></span>
+        <div class="pagination-actions">
+          <button id="previous" class="button" type="button" disabled>上一页</button>
+          <button id="next" class="button" type="button" disabled>下一页</button>
+        </div>
+      </footer>
+    </main>
+
+    <aside class="reader" aria-label="文献详情">
+      <div id="no-selection" class="reader-empty">
+        <h2>选择一篇文献</h2>
+        <p>从左侧目录选择文献，查看书目、分析记录和原文页。</p>
+      </div>
+
+      <div id="selected-record" hidden>
+        <header class="reader-header">
+          <p class="folio">文献 <span id="document-id"></span></p>
+          <h2 id="detail-title"></h2>
+          <p id="record-meta" class="record-meta"></p>
+          <p id="coverage" class="record-summary"></p>
+          <div class="reader-actions">
+            <button id="open-pdf" class="button primary" type="button">打开 PDF</button>
+            <button id="reveal" class="button" type="button">在文件夹中显示</button>
+            <button id="export" class="button quiet" type="button">导出引用</button>
+          </div>
+        </header>
+
+        <nav class="tabs" role="tablist" aria-label="文献内容">
+          <button class="tab selected" data-tab="information" role="tab" aria-selected="true" aria-controls="information" id="tab-information">书目</button>
+          <button class="tab" data-tab="knowledge" role="tab" aria-selected="false" aria-controls="knowledge" id="tab-knowledge">分析</button>
+          <button class="tab" data-tab="evidence" role="tab" aria-selected="false" aria-controls="evidence" id="tab-evidence">原文</button>
+        </nav>
+
+        <div class="reader-content">
+          <section id="information" class="tab-panel" role="tabpanel" aria-labelledby="tab-information">
+            <dl id="bibliographic" class="bibliographic"></dl>
+            <section class="reading-section">
+              <h3>摘要</h3>
+              <p id="abstract" class="abstract"></p>
+            </section>
+            <details class="metadata-disclosure">
+              <summary>完整元数据</summary>
+              <pre id="metadata"></pre>
+            </details>
+          </section>
+          <section id="knowledge" class="tab-panel" role="tabpanel" aria-labelledby="tab-knowledge" hidden>
+            <div id="knowledge-content"></div>
+          </section>
+          <section id="evidence" class="tab-panel" role="tabpanel" aria-labelledby="tab-evidence" hidden>
+            <div id="evidence-content"></div>
+          </section>
+        </div>
       </div>
     </aside>
   </div>
-  <div id="status" role="status">正在连接本地数据库…</div>
-  <dialog id="replace-dialog"><div class="dialog-heading"><h2>替换文献版本</h2><button id="close-replace" aria-label="关闭">×</button></div><p>新版使用独立编号。旧版将移入回收站并关联新版，旧版的页码、证据和分析继续保留。</p><label>已导入的新版编号<input id="replacement-id" placeholder="例如：1061"></label><button id="replace-existing">使用此版本</button><button id="replace-file">从 PDF 文件导入新版…</button><p class="panel-note">替换后请核对新版的书目信息。新版需重新分析，旧版分析不会转移。</p></dialog>
-  <dialog id="connection-dialog"><div class="dialog-heading"><h2>智能体接入</h2><button id="close-dialog" aria-label="关闭">×</button></div><p>PaperMaster 通过命令行接口供智能体调用。下面的说明列出可执行文件、技能接入方式和常用命令。</p><textarea id="connection-config" readonly rows="14" aria-label="智能体接入说明"></textarea><button id="select-config">选中说明</button></dialog>
+
+  <footer class="statusbar">
+    <span id="status" role="status" aria-live="polite">正在连接本地数据库…</span>
+    <span class="status-hint">F5 刷新</span>
+  </footer>
 </body>
 </html>

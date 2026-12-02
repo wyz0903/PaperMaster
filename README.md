@@ -1,6 +1,6 @@
 # PaperMaster
 
-An Electron desktop literature database that stores agent-authored analyses with source evidence. It imports local PDF files, extracts physical-page text, and supports bibliographic editing, search, duplicate review, version replacement, BibTeX export, and recoverable or permanent deletion. Its scope covers database query and management; literature reading, subject classification, tagging, and project collections are outside the application.
+A local literature database with an agent-facing command-line interface and a desktop reading interface. It imports local PDF files, extracts physical-page text, stores evidence-backed analyses, and supports search, citation export, and library management. The desktop interface supports search, bibliographic inspection, stored analyses, page evidence, PDF opening, import, and citation export; editing and removal are command-line operations. Subject classification, tagging, project collections, and PDF annotation are outside the application.
 
 ## Documentation map
 
@@ -9,7 +9,7 @@ An Electron desktop literature database that stores agent-authored analyses with
 - `skill/SKILL.md` and `skill/agents/openai.yaml`: agent skill entry point and Codex metadata.
 - `AGENTS.md`: repository working rules.
 
-The command-line interface is the single agent-facing interface. The desktop application provides database query and management screens.
+The command-line interface is the single agent-facing interface. The desktop application provides a viewing-first interface for search, reading, and PDF opening; management operations remain in the command-line interface.
 
 ## Run
 
