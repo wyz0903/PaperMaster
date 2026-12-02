@@ -1,11 +1,11 @@
 <!-- Canonical agent usage guide. packaging/build_skill.py bundles this file into the PaperMaster skill as references/agent-usage.md. -->
 # PaperMaster agent usage
 
-PaperMaster is a local literature database and evidence store. Research agents use its command-line interface. The application does not open a network port.
+PaperMaster is a local literature database and evidence store. Research agents use its command-line interface. The application runs locally.
 
 ## Prerequisite
 
-Install the PaperMaster command-line executable and make it available as `papermaster` on `PATH`. The executable is named `papermaster-agent.exe`, and the distribution does not include a `papermaster` wrapper; create a wrapper such as `papermaster.cmd` that invokes the executable. If `papermaster` cannot be placed on `PATH`, set `PAPERMASTER_EXE` to the full executable path and invoke that path instead.
+Install the PaperMaster command-line executable and make it available as `papermaster` on `PATH`. Create a wrapper such as `papermaster.cmd` that invokes the shipped `papermaster-agent.exe`. If `papermaster` cannot be placed on `PATH`, set `PAPERMASTER_EXE` to the full executable path and invoke that path instead.
 
 The default library is `%USERPROFILE%\PaperMasterLibrary` on Windows and `~/PaperMasterLibrary` on other systems. Pass `--library DIRECTORY` before the subcommand, or set `PAPERMASTER_LIBRARY`, to use another library.
 
@@ -64,7 +64,7 @@ Store an analysis:
 papermaster analysis 0029 --file analysis.json --revision 8
 ```
 
-`analysis.json` must contain a non-empty `author` and `content`. Put reading coverage, evidence gaps, and physical-page references in the content. Stored analysis is an authored interpretation, not original paper text and not proof that the user read the paper.
+`analysis.json` must contain a non-empty `author` and `content`. Put reading coverage, evidence gaps, and physical-page references in the content. Stored analysis is an authored interpretation. Cite physical pages for its claims; `pages` holds the original text.
 
 ## Recoverable and permanent removal
 

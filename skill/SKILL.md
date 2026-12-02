@@ -25,4 +25,4 @@ Rules:
 - Do not claim to have read pages that were not read.
 - Keep task-specific relevance outside the stored analysis.
 
-If `papermaster` is not on `PATH`, use the executable at `PAPERMASTER_EXE`.
+If `papermaster` is unavailable, use the executable at `PAPERMASTER_EXE`.

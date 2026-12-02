@@ -1,0 +1,56 @@
+{
+  "date": "2026-12-02",
+  "library": "C:\\Users\\19557\\PaperMasterLibrary",
+  "backup": "C:\\Users\\19557\\PaperMasterLibrary\\.backups\\before-metadata-cleanup-20261202T140456Z.sqlite3",
+  "backup_bytes": 491327488,
+  "backup_documents": 1194,
+  "documents_cleaned": 1048,
+  "removed_field_counts": {
+    "abstract_source.method": 870,
+    "abstract_source.verification": 885,
+    "summary_source.verification": 877,
+    "field_audit.scope": 1048,
+    "field_audit.summary": 305
+  },
+  "settings_removed": [
+    "organization_data_purged"
+  ],
+  "revisions_bumped": 1048,
+  "changes_added": 1048,
+  "before": {
+    "documents": 1194,
+    "pages": 23397,
+    "changes": 2476,
+    "field_counts": {
+      "abstract_source.method": 870,
+      "abstract_source.verification": 885,
+      "summary_source.verification": 877,
+      "field_audit.scope": 1048,
+      "field_audit.summary": 305
+    }
+  },
+  "after": {
+    "documents": 1194,
+    "pages": 23397,
+    "changes": 3524,
+    "document_digest": "c48c2f7b84f3cebf588383afe69956c29a7efc5f79ea946521b90b1dedb28ba6",
+    "page_digest": "9034a4cda1f1e5f7c3525983dce99344be664f3efac0f5e56deef759cd022111",
+    "field_counts": {
+      "abstract_source.method": 0,
+      "abstract_source.verification": 0,
+      "summary_source.verification": 0,
+      "field_audit.scope": 0,
+      "field_audit.summary": 0
+    },
+    "index_rows": {
+      "metadata_fts": 1194,
+      "page_fts": 23397,
+      "analysis_fts": 1194
+    },
+    "foreign_key_violations": 0
+  },
+  "scientific_content_unchanged": {
+    "documents": true,
+    "pages": true
+  }
+}
