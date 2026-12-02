@@ -98,6 +98,47 @@ class LibraryBehaviorTests(unittest.TestCase):
         result = self.library.search("???", scope="all")
         self.assertEqual(result, {"query": "???", "scope": "all", "expanded_terms": [], "results": [], "next_offset": None})
 
+    def test_analysis_search_indexes_content_without_json_keys(self):
+        self.library.add({"id": "paper", "title": "Study"}, ["Evidence"])
+        self.library.save_analysis("paper", {
+            "author": "Research agent",
+            "content": "Energy tank interpretation",
+            "sections": [{"heading": "Method", "text": "Passivity margin", "evidence": [{"page": 1, "quote": "Energy tank"}]}],
+            "details": [{"title": "Mechanism", "claim": "Independent time steps", "conditions": "Forward diffusion"}],
+        }, 1)
+        self.assertEqual(self.library.search("passivity", scope="analysis")["results"][0]["id"], "paper")
+        self.assertEqual(self.library.search("independent time steps", scope="analysis")["results"][0]["id"], "paper")
+        for structural in ("sections", "details", "schema_version", "pdf_sha256"):
+            self.assertEqual(self.library.search(structural, scope="analysis")["results"], [])
+
+    def test_empty_analysis_has_no_search_entry(self):
+        self.library.add({"id": "empty", "title": "Empty analysis"})
+        self.assertEqual(self.library.search("summary", scope="analysis")["results"], [])
+        with self.library.connect() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM analysis_fts WHERE document_id='empty'").fetchone()[0], 0)
+
+    def test_metadata_search_covers_translations_and_summary_without_analysis(self):
+        self.library.add({"id": "translated", "title": "Original title",
+                          "title_en": "Translated title marker",
+                          "abstract_translations": [{"language": "en", "text": "Translation marker phrase"}],
+                          "summary": "Summary marker phrase"})
+        for query in ("Translated title marker", "Translation marker phrase", "Summary marker phrase"):
+            self.assertEqual(self.library.search(query, scope="metadata")["results"][0]["id"], "translated")
+
+    def test_reindex_rebuilds_bibliographic_page_and_analysis_indexes(self):
+        self.library.add({"id": "paper", "title": "Indexed title"}, ["Indexed page evidence"])
+        self.library.save_analysis("paper", {"author": "Research agent", "content": "Analysis marker"}, 1)
+        with self.library.connect() as db:
+            for table in ("metadata_fts", "page_fts", "analysis_fts"):
+                db.execute(f"DELETE FROM {table}")
+        self.assertEqual(self.library.search("Indexed", scope="metadata")["results"], [])
+        self.assertEqual(self.library.search("marker", scope="analysis")["results"], [])
+        result = self.library.reindex()
+        self.assertEqual((result["documents"], result["pages"]), (1, 1))
+        self.assertEqual(self.library.search("Indexed", scope="metadata")["results"][0]["id"], "paper")
+        self.assertEqual(self.library.search("evidence", scope="fulltext")["results"][0]["id"], "paper")
+        self.assertEqual(self.library.search("marker", scope="analysis")["results"][0]["id"], "paper")
+
     def test_import_metadata_rejects_managed_identity(self):
         source = self.create_pdf()
         with self.assertRaisesRegex(ValueError, "Unsupported import metadata fields"):

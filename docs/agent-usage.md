@@ -21,7 +21,7 @@ papermaster --help
 - `revision` increases with every update, analysis, trash, restore, or replacement. Read it with `show` before a write.
 - `active` documents appear in search and listing. `trashed` documents remain readable and can be restored or permanently deleted.
 - Extracted pages are physical pages. `read` returns an `evidence_id` of the form `DOCUMENT:page:NUMBER`.
-- Search covers metadata, original page text, stored analyses, or all sources. Terminology expansion retained in the library is reported in `expanded_terms`; `--literal` disables it.
+- Search covers metadata, original page text, stored analyses, or all sources. The metadata index includes translated titles, abstract translations, and stored summaries for records without a stored analysis; the analysis index covers stored-analysis content. Terminology expansion retained in the library is reported in `expanded_terms`; `--literal` disables it.
 
 ## Read operations
 
@@ -77,6 +77,14 @@ papermaster empty-trash --confirm-permanent
 ```
 
 Trash is recoverable; page evidence remains attached to the original identifier. Permanent deletion only accepts trashed records, destroys managed files, extracted pages, stored analyses, and history, and requires explicit user authorization plus `--confirm-permanent`. Never run permanent deletion without the user's clear instruction.
+
+## Maintenance
+
+```powershell
+papermaster reindex
+```
+
+`reindex` rebuilds the bibliographic, original-page, and stored-analysis full-text indexes. It does not change document records or revisions. Run it after manual database edits or an index change.
 
 ## Analysis content requirements
 

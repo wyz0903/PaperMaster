@@ -52,9 +52,51 @@ def primary_doi(record):
     return value
 
 
+def text_values(value):
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [item for item in value.values() for item in text_values(item)]
+    if isinstance(value, list):
+        return [item for item in value for item in text_values(item)]
+    return []
+
+
+def translation_text(value):
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        return " ".join(text_values(value.get("text")))
+    if isinstance(value, list):
+        parts = [translation_text(item) for item in value]
+        return " ".join(part for part in parts if part)
+    return ""
+
+
 def metadata_text(record):
-    return " ".join([record["title"], record["id"], *record["authors"], record["doi"], record["venue"],
-                     record["abstract"], record["metadata"].get("doi", "")])
+    metadata = record["metadata"]
+    values = [record["title"], record["id"], *record["authors"], record["doi"], record["venue"], record["abstract"],
+              metadata.get("doi", ""), *text_values(metadata.get("title_en")),
+              translation_text(metadata.get("abstract_translations"))]
+    if not record["analysis"]:
+        values.extend(text_values(metadata.get("summary")))
+    return " ".join(value for value in values if isinstance(value, str) and value)
+
+
+ANALYSIS_TEXT_FIELDS = {
+    "summary", "content", "sections", "details", "heading", "title", "text", "claim",
+    "conditions", "value", "terms", "transfer", "kind", "evidence", "quote", "note",
+}
+
+
+def analysis_text(value):
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        return " ".join(analysis_text(item) for key, item in value.items() if key in ANALYSIS_TEXT_FIELDS)
+    if isinstance(value, list):
+        return " ".join(analysis_text(item) for item in value)
+    return ""
 
 
 def strip_organization_fields(value):
@@ -125,11 +167,29 @@ class Library:
         text = metadata_text(record)
         db.execute("INSERT INTO metadata_fts VALUES (?,?)", (identifier, tokens(text)))
         db.execute("DELETE FROM analysis_fts WHERE document_id=?", (identifier,))
-        db.execute("INSERT INTO analysis_fts VALUES (?,?)", (identifier, tokens(encode(record["analysis"]))))
+        analysis = analysis_text(record["analysis"])
+        if analysis:
+            db.execute("INSERT INTO analysis_fts VALUES (?,?)", (identifier, tokens(analysis)))
 
     def _change(self, db, identifier, action, detail):
         db.execute("INSERT INTO changes(document_id,action,detail,created_at) VALUES (?,?,?,?)",
                    (identifier, action, encode(detail), now()))
+
+    def reindex(self):
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("DELETE FROM metadata_fts")
+            db.execute("DELETE FROM page_fts")
+            db.execute("DELETE FROM analysis_fts")
+            rows = db.execute("SELECT id FROM documents ORDER BY length(id),id").fetchall()
+            pages = 0
+            for row in rows:
+                self._index(db, row["id"])
+                page_rows = db.execute("SELECT number,text FROM pages WHERE document_id=? ORDER BY number", (row["id"],)).fetchall()
+                db.executemany("INSERT INTO page_fts VALUES (?,?,?)",
+                               [(row["id"], page["number"], tokens(page["text"])) for page in page_rows])
+                pages += len(page_rows)
+        return {"documents": len(rows), "pages": pages}
 
     def reserve_identifier(self):
         with self.connect() as db:

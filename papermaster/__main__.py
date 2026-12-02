@@ -15,6 +15,7 @@ def parser():
     commands = result.add_subparsers(dest="command")
     commands.add_parser("bridge", help="Serve the Electron application's local database connection")
     commands.add_parser("stats", help="Return live library counts")
+    commands.add_parser("reindex", help="Rebuild all full-text search indexes")
     commands.add_parser("duplicates", help="Find duplicate candidates")
     empty = commands.add_parser("empty-trash", help="Permanently delete all trashed documents and managed evidence")
     empty.add_argument("--confirm-permanent", action="store_true")
@@ -84,6 +85,8 @@ def main():
         command = args.command
         if command == "stats":
             value = library.stats()
+        elif command == "reindex":
+            value = library.reindex()
         elif command == "duplicates":
             value = library.duplicates()
         elif command == "empty-trash":

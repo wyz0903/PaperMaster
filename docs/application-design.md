@@ -43,7 +43,7 @@ Permanent deletion operates only on trashed records and requires explicit confir
 
 ## Retrieval and stored analysis
 
-Search covers bibliographic information, original text, stored analyses, or all sources. Queries apply to the whole database. Results identify their matching source; original-text matches include a physical page and excerpt. Query expansion uses the Chinese/English terminology groups retained in the existing library and reports the alternatives; the import command leaves the terminology groups unchanged. Literal queries disable expansion.
+Search covers bibliographic information, original text, stored analyses, or all sources. Queries apply to the whole database. Results identify their matching source; original-text matches include a physical page and excerpt. The metadata index includes translated titles, abstract translations, and stored summaries for records without a stored analysis; the analysis index covers analysis content fields and excludes JSON keys and provenance fields. `reindex` rebuilds the metadata, original-text, and analysis indexes without changing records or revisions. Query expansion uses the Chinese/English terminology groups retained in the existing library and reports the alternatives; the import command leaves the terminology groups unchanged. Literal queries disable expansion.
 
 The current implementation uses keyword ranking. Source metadata, original abstracts, agent interpretations, source-passage matching, and scientific verification are separate concepts. A stored analysis is an authored interpretation with evidence and processing coverage; original text remains in `pages`.
 

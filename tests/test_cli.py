@@ -1,6 +1,7 @@
 """Verify the command-line interface used by research agents."""
 import json
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -97,6 +98,20 @@ class CliTests(unittest.TestCase):
         identifier = json.loads(self.run_cli("import", str(source)).stdout)["id"]
         result = self.run_cli("read", identifier, "--first", "1", "--last", "21", expected=1)
         self.assertIn("between 1 and 20", result.stderr)
+
+    def test_reindex_rebuilds_all_indexes(self):
+        source = self.create_pdf("study.pdf", "Indexed evidence")
+        identifier = json.loads(self.run_cli("import", str(source)).stdout)["id"]
+        connection = sqlite3.connect(self.root / "library.sqlite3")
+        try:
+            with connection:
+                for table in ("metadata_fts", "page_fts", "analysis_fts"):
+                    connection.execute(f"DELETE FROM {table}")
+        finally:
+            connection.close()
+        result = json.loads(self.run_cli("reindex").stdout)
+        self.assertEqual((result["documents"], result["pages"]), (1, 1))
+        self.assertEqual(json.loads(self.run_cli("search", "Indexed", "--scope", "fulltext").stdout)["results"][0]["id"], identifier)
 
 
 if __name__ == "__main__":
