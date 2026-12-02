@@ -1,0 +1,122 @@
+{
+  "date": "2026-11-02",
+  "library": "C:\\Users\\19557\\PaperMasterLibrary",
+  "imported_documents": 1048,
+  "preserved_analyses": 877,
+  "related_identifiers_reclassified": 80,
+  "preprints_moved_to_recoverable_trash": [
+    {
+      "title": "MOPO: Model-based Offline Policy Optimization",
+      "retained": "0107",
+      "trashed": "1044",
+      "publisher_source": "2026-10-14; https://proceedings.neurips.cc/paper_files/paper/2020/hash/a322852ce0df73e204b7e67cbbef0d0a-Abstract.html; exact normalized title on PDF first page; provenance: weeks/20261020/work/weekly-study/sources/embodied-intelligence/metadata/EAI-285.json",
+      "first_page_publication_evidence": [
+        "34th Conference on Neural Information Processing Systems (NeurIPS 2020), Vancouver, Canada."
+      ],
+      "published_pages": 14,
+      "preprint_pages": 19
+    },
+    {
+      "title": "DreamDojo: A Generalist Robot World Model from Large-Scale Human Videos",
+      "retained": "0606",
+      "trashed": "1048",
+      "publisher_source": "2026-10-14; https://proceedings.mlr.press/v306/gao26q.html; exact normalized title on PDF first page; provenance: weeks/20261020/work/weekly-study/sources/embodied-intelligence/metadata/EAI-251.json",
+      "first_page_publication_evidence": [
+        "Proceedings of the 43 rd International Conference on Machine    learning (Khazatsky et al., 2024; Bu et al., 2025a). This",
+        "Learning, Seoul, South Korea. PMLR 306, 2026. Copyright 2026    provides us with a rich corpus for learning physics and"
+      ],
+      "published_pages": 27,
+      "preprint_pages": 33
+    },
+    {
+      "title": "Learning Latent Dynamics for Planning from Pixels",
+      "retained": "0077",
+      "trashed": "1042",
+      "publisher_source": "2026-10-14; https://proceedings.mlr.press/v97/hafner19a.html; exact normalized title on PDF first page; provenance: weeks/20261020/work/weekly-study/sources/embodied-intelligence/metadata/EAI-189.json",
+      "first_page_publication_evidence": [
+        "th                                 • Planning in latent spaces  We solve a variety of tasksProceedings of the 36   International Conference on Machine",
+        "Learning, Long Beach, California, PMLR 97, 2019. Copyright       from the DeepMind control suite, shown in Figure 1, by"
+      ],
+      "published_pages": 11,
+      "preprint_pages": 20
+    },
+    {
+      "title": "Hamiltonian Neural Networks",
+      "retained": "0074",
+      "trashed": "1043",
+      "publisher_source": "2026-10-14; https://proceedings.neurips.cc/paper_files/paper/2019/hash/26cd8ecadce0d4efd6cc8a8725cbd1f8-Abstract.html; exact normalized title on PDF first page; provenance: weeks/20261020/work/weekly-study/sources/embodied-intelligence/metadata/EAI-144.json",
+      "first_page_publication_evidence": [
+        "33rd Conference on Neural Information Processing Systems (NeurIPS 2019), Vancouver, Canada."
+      ],
+      "published_pages": 11,
+      "preprint_pages": 16
+    },
+    {
+      "title": "Neural Lyapunov Control",
+      "retained": "0083",
+      "trashed": "1045",
+      "publisher_source": "2026-10-14; https://proceedings.neurips.cc/paper_files/paper/2019/hash/2647c1dba23bc0e0f9cdf75339e120d2-Abstract.html; exact normalized title on PDF first page; provenance: weeks/20261020/work/weekly-study/sources/embodied-intelligence/metadata/EAI-274.json",
+      "first_page_publication_evidence": [
+        "33rd Conference on Neural Information Processing Systems (NeurIPS 2019), Vancouver, Canada."
+      ],
+      "published_pages": 10,
+      "preprint_pages": 10
+    },
+    {
+      "title": "OpenVLA: An Open-Source Vision-Language-Action Model",
+      "retained": "0429",
+      "trashed": "1047",
+      "publisher_source": "2026-10-14; https://proceedings.mlr.press/v270/kim25c.html; exact normalized title on PDF first page; provenance: weeks/20261020/work/weekly-study/sources/embodied-intelligence/metadata/EAI-079.json",
+      "first_page_publication_evidence": [
+        "8th Conference on Robot Learning (CoRL 2024), Munich, Germany."
+      ],
+      "published_pages": 35,
+      "preprint_pages": 37
+    },
+    {
+      "title": "Deep Reinforcement Learning in a Handful of Trials using Probabilistic Dynamics Models",
+      "retained": "0050",
+      "trashed": "1041",
+      "publisher_source": "2026-10-14; https://proceedings.neurips.cc/paper_files/paper/2018/hash/3de568f8597b94bda53149c7d7f5958c-Abstract.html; exact normalized title on PDF first page; provenance: weeks/20261020/work/weekly-study/sources/embodied-intelligence/metadata/EAI-154.json",
+      "first_page_publication_evidence": [
+        "32nd Conference on Neural Information Processing Systems (NeurIPS 2018), Montréal, Canada."
+      ],
+      "published_pages": 12,
+      "preprint_pages": 17
+    },
+    {
+      "title": "Variable Impedance Control and Learning—A Review",
+      "retained": "0118",
+      "trashed": "1046",
+      "publisher_source": "2026-10-14; https://www.frontiersin.org/journals/robotics-and-ai/articles/10.3389/frobt.2020.590681/full; exact normalized title on PDF first page; provenance: weeks/20261020/work/weekly-study/sources/embodied-intelligence/metadata/EAI-202.json",
+      "first_page_publication_evidence": [
+        "published: 21 December 2020",
+        "doi: 10.3389/frobt.2020.590681",
+        "Frontiers in Robotics and AI",
+        "Published: 21 December 2020",
+        "doi: 10.3389/frobt.2020.590681     are  controlled  to modulate  their motion  or compliance  according  to  force  perceptions.",
+        "Frontiers in Robotics and AI | www.frontiersin.org                           1                               December 2020 | Volume 7 | Article 590681"
+      ],
+      "published_pages": 18,
+      "preprint_pages": 27
+    }
+  ],
+  "source_collection_modified": false,
+  "current_counts": {
+    "library": "C:\\Users\\19557\\PaperMasterLibrary",
+    "active_documents": 1040,
+    "trashed_documents": 8,
+    "pages": 21390,
+    "analyzed_documents": 869
+  },
+  "unresolved_candidate_groups": [
+    [
+      "0277",
+      "0278"
+    ],
+    [
+      "0372",
+      "0493"
+    ]
+  ]
+}

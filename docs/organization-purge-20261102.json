@@ -1,0 +1,34 @@
+{
+  "databases": [
+    {
+      "database": "C:\\Users\\19557\\PaperMasterLibrary\\library.sqlite3",
+      "documents_cleaned": 1048,
+      "history_records_cleaned": 0,
+      "history_records_deleted": 12,
+      "documents_verified": 1060,
+      "pages_verified": 21937,
+      "scientific_content_unchanged": true,
+      "remaining_organization_fields": 0
+    },
+    {
+      "database": "C:\\Users\\19557\\PaperMasterLibrary\\.backups\\before-organization-cleanup-20261102T100805Z.sqlite3",
+      "documents_cleaned": 1060,
+      "history_records_cleaned": 0,
+      "history_records_deleted": 0,
+      "documents_verified": 1060,
+      "pages_verified": 21937,
+      "scientific_content_unchanged": true,
+      "remaining_organization_fields": 0
+    },
+    {
+      "database": "C:\\Users\\19557\\PaperMasterLibrary\\.backups\\before-renumbering-8e62a3c50cdd.sqlite3",
+      "documents_cleaned": 1048,
+      "history_records_cleaned": 0,
+      "history_records_deleted": 0,
+      "documents_verified": 1048,
+      "pages_verified": 21569,
+      "scientific_content_unchanged": true,
+      "remaining_organization_fields": 0
+    }
+  ]
+}

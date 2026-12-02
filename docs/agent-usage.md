@@ -1,0 +1,92 @@
+# PaperMaster agent usage
+
+PaperMaster is a local literature database and evidence store. Research agents use its command-line interface. The application does not open a network port.
+
+## Command
+
+Use the stable launcher:
+
+```powershell
+papermaster --help
+```
+
+The launcher is `C:\Users\19557\bin\papermaster.cmd` (or `/c/Users/19557/bin/papermaster` in Git Bash). If it is not on `PATH`, invoke the appropriate path directly. The default library is `C:\Users\19557\PaperMasterLibrary`. Pass `--library DIRECTORY` before the subcommand to use another library.
+
+## Core concepts
+
+- Document identifiers are four-digit strings such as `0029`.
+- `revision` increases with every update, analysis, trash, restore, or replacement. Read it with `show` before a write.
+- `active` documents appear in search and listing. `trashed` documents remain readable and can be restored or permanently deleted.
+- Extracted pages are physical pages. `read` returns an `evidence_id` of the form `DOCUMENT:page:NUMBER`.
+- Search covers metadata, original page text, stored knowledge, or all sources. Imported terminology expansion is reported in `expanded_terms`; `--literal` disables it.
+
+## Read operations
+
+```powershell
+papermaster stats
+papermaster search "energy tank" --scope all --limit 20 --offset 0
+papermaster list --status active --limit 100 --offset 0
+papermaster show 0029
+papermaster show 0029 --analysis
+papermaster read 0029 --first 1 --last 4
+papermaster duplicates
+papermaster history 0029
+papermaster export 0029 0030 --output references.bib
+```
+
+`search` returns `query`, `scope`, `expanded_terms`, `results`, and `next_offset`. A full-text result includes the matching physical page and a snippet. `read` returns at most 20 consecutive pages. Check `low_text` before relying on a page with little extracted text.
+
+## Write operations
+
+Import a local PDF:
+
+```powershell
+papermaster import "C:\Papers\selected.pdf"
+papermaster import "C:\Papers\selected.pdf" --metadata metadata.json
+```
+
+The optional metadata file is a JSON object. Allowed fields are `title`, `authors`, `year`, `doi`, `venue`, `abstract`, `version_type`, `source_urls`, and `metadata_evidence`. Other fields are rejected before any file is copied. The source file is preserved; the managed copy is stored in `papers/`.
+
+Edit bibliographic fields or the metadata object:
+
+```powershell
+papermaster update 0029 --changes changes.json --revision 7
+```
+
+`changes.json` may contain `title`, `authors`, `year`, `doi`, `venue`, `abstract`, `version_type`, or `metadata`. A `metadata` edit replaces the whole object, protects `id`, `file_path`, and `source_path`, and rejects organization fields.
+
+Store an analysis:
+
+```powershell
+papermaster analysis 0029 --file analysis.json --revision 8
+```
+
+`analysis.json` must contain a non-empty `author` and `content`. Put reading coverage, evidence gaps, and physical-page references in the content. Stored analysis is an authored interpretation, not original paper text and not proof that the user read the paper.
+
+## Recoverable and permanent removal
+
+```powershell
+papermaster trash 0029 --reason "Duplicate preprint; published version retained" --retain 0030
+papermaster restore 0029
+papermaster replace 0029 0030 --revision 9
+papermaster delete 0029 --confirm-permanent
+papermaster empty-trash --confirm-permanent
+```
+
+Trash is recoverable; page evidence remains attached to the original identifier. Permanent deletion only accepts trashed records, destroys managed files, extracted pages, analysis, and history, and requires explicit user authorization plus `--confirm-permanent`. Never run permanent deletion without the user's clear instruction.
+
+## Analysis content requirements
+
+Follow the paper's own research question, methods, assumptions, experimental conditions, results, and limitations, preserving its emphasis. Do not tailor coverage or emphasis to the current task, project, conversation, or other documents in context. Keep task-specific relevance outside the stored analysis. Distinguish authors' claims, reported findings, and agent interpretations. State actual reading coverage and evidence gaps; do not imply that unread material was reviewed.
+
+## Output and errors
+
+Commands print JSON to standard output, except `export` without `--output`, which prints BibTeX. Operation errors print a JSON object with an `error` field to standard error and exit with status 1; argument errors use the standard command-line usage output. Pagination uses `next_offset`; pass it as `--offset` to continue.
+
+## Typical agent sequence
+
+1. `papermaster search "query" --scope all`
+2. `papermaster show ID` to obtain the revision and bibliographic context.
+3. `papermaster read ID --first N --last M` to inspect physical pages.
+4. `papermaster analysis ID --file analysis.json --revision REV` when the user asks to store an analysis.
+5. `papermaster show ID` to verify the new revision.

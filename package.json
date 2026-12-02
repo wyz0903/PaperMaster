@@ -1,0 +1,17 @@
+{
+  "name": "papermaster",
+  "productName": "PaperMaster",
+  "version": "0.5.0",
+  "description": "An agent-oriented literature database",
+  "author": "PaperMaster",
+  "private": true,
+  "main": "electron/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "package": "node packaging/package-electron.cjs"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.0",
+    "electron": "45.0.0"
+  }
+}
