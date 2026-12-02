@@ -66,35 +66,6 @@ def strip_organization_fields(value):
     return value
 
 
-def purge_organization_data(db):
-    """Remove obsolete organization values without retaining copies in change history."""
-    db.execute("PRAGMA secure_delete=ON")
-    report = {"documents_cleaned": 0, "history_records_cleaned": 0, "history_records_deleted": 0}
-    for row in db.execute("SELECT * FROM documents").fetchall():
-        previous = json.loads(row["metadata"])
-        metadata = strip_organization_fields(previous)
-        if metadata == previous:
-            continue
-        db.execute("UPDATE documents SET metadata=?,revision=revision+1,updated_at=? WHERE id=?",
-                   (encode(metadata), now(), row["id"]))
-        record = dict(row) | {"metadata": metadata, "authors": json.loads(row["authors"])}
-        db.execute("DELETE FROM metadata_fts WHERE document_id=?", (row["id"],))
-        db.execute("INSERT INTO metadata_fts VALUES (?,?)", (row["id"], tokens(metadata_text(record))))
-        report["documents_cleaned"] += 1
-    for row in db.execute("SELECT id,action,detail FROM changes").fetchall():
-        if row["action"] == "remove_organization_metadata":
-            db.execute("DELETE FROM changes WHERE id=?", (row["id"],))
-            report["history_records_deleted"] += 1
-            continue
-        previous = json.loads(row["detail"])
-        detail = strip_organization_fields(previous)
-        if detail != previous:
-            db.execute("UPDATE changes SET detail=? WHERE id=?", (encode(detail), row["id"]))
-            report["history_records_cleaned"] += 1
-    db.execute("INSERT OR REPLACE INTO settings VALUES ('organization_data_purged','1')")
-    return report
-
-
 class Library:
     def __init__(self, root=None):
         self.root = Path(root or os.environ.get("PAPERMASTER_LIBRARY") or Path.home() / "PaperMasterLibrary").resolve()
@@ -127,17 +98,6 @@ class Library:
                 CREATE INDEX IF NOT EXISTS documents_doi ON documents(doi);
                 CREATE UNIQUE INDEX IF NOT EXISTS documents_source ON documents(source_path) WHERE source_path!='';
             """)
-            db.execute("BEGIN IMMEDIATE")
-            db.execute("DROP TABLE IF EXISTS membership")
-            db.execute("DROP TABLE IF EXISTS collections")
-            if "tags" in {row["name"] for row in db.execute("PRAGMA table_info(documents)")}:
-                db.execute("ALTER TABLE documents DROP COLUMN tags")
-                db.execute("DELETE FROM metadata_fts")
-                for row in db.execute("SELECT * FROM documents").fetchall():
-                    record = self._record(row)
-                    db.execute("INSERT INTO metadata_fts VALUES (?,?)", (record["id"], tokens(metadata_text(record))))
-            if not db.execute("SELECT 1 FROM settings WHERE key='organization_data_purged'").fetchone():
-                purge_organization_data(db)
 
     @contextmanager
     def connect(self):
@@ -211,7 +171,7 @@ class Library:
             raise ValueError("Scope must be all, metadata, fulltext, or analysis.")
         words = tokens(query).split()
         if not words:
-            return self.list(limit=limit, offset=offset)
+            return {"query": query, "scope": scope, "expanded_terms": [], "results": [], "next_offset": None}
         remaining = normalize(query)
         expanded, clauses = [], []
         with self.connect() as db:

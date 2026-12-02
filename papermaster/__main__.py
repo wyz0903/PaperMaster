@@ -16,7 +16,6 @@ def parser():
     commands.add_parser("bridge", help="Serve the Electron application's local database connection")
     commands.add_parser("stats", help="Return live library counts")
     commands.add_parser("duplicates", help="Find duplicate candidates")
-    commands.add_parser("renumber", help="Replace existing document identifiers and migrate library references")
     empty = commands.add_parser("empty-trash", help="Permanently delete all trashed documents and managed evidence")
     empty.add_argument("--confirm-permanent", action="store_true")
     delete = commands.add_parser("delete", help="Permanently delete specified trashed documents")
@@ -46,8 +45,6 @@ def parser():
     add = commands.add_parser("import")
     add.add_argument("path", type=Path)
     add.add_argument("--metadata", type=Path)
-    migrate = commands.add_parser("migrate")
-    migrate.add_argument("source", type=Path)
     update = commands.add_parser("update")
     update.add_argument("id")
     update.add_argument("--changes", type=Path, required=True, help="JSON file containing changed fields")
@@ -95,9 +92,6 @@ def main():
             value = library.delete_documents(args.ids, args.confirm_permanent)
         elif command == "replace":
             value = library.replace_document(args.id, args.replacement_id, args.revision)
-        elif command == "renumber":
-            from .numbering import renumber
-            value = renumber(library)
         elif command == "list":
             value = library.list(args.status, args.limit, args.offset)
         elif command == "search":
@@ -109,12 +103,6 @@ def main():
         elif command == "import":
             metadata = json.loads(args.metadata.read_text(encoding="utf-8-sig")) if args.metadata else None
             value = library.import_pdf(args.path, metadata)
-        elif command == "migrate":
-            from .migration import import_existing
-            def progress(number, total, title):
-                if number % 50 == 0:
-                    print(f"Importing {number}/{total}: {title}", file=sys.stderr, flush=True)
-            value = import_existing(library, args.source, progress)
         elif command == "update":
             value = library.update(args.id, json.loads(args.changes.read_text(encoding="utf-8-sig")), args.revision)
         elif command == "analysis":
@@ -134,8 +122,6 @@ def main():
                 print(value)
                 return
         print(json.dumps(value, ensure_ascii=False, indent=2))
-        if command == "migrate" and value["errors"]:
-            raise SystemExit(1)
     except (ValueError, OSError) as error:
         print(json.dumps({"error": str(error)}, ensure_ascii=False), file=sys.stderr)
         raise SystemExit(1)

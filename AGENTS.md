@@ -56,7 +56,7 @@ When your changes create residue:
 - Do not use industry jargon, informal shorthand, letter-based labels, or invented abbreviations. When an abbreviated form is necessary, give the full name at its first occurrence.
 - Do not use ambiguous wording. The same concept must use the same term throughout the project; do not mix synonyms or alternative spellings.
 - Keep the existing spelling of established file names, artifact names, command-line parameters, and other program entities; when referring to them in prose, accompany them with the full professional expression.
-- Write all project files, code comments, documents, and commit messages in English. `paper/manuscript_zh.md` is the only Chinese document.
+- Write all project files, code comments, documents, and commit messages in English. The Electron interface strings are Simplified Chinese; the `papermaster` skill description may include Chinese trigger terms.
 - Communicate with the user in the user's language.
 
 ## 6. No Defensive Padding

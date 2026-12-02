@@ -1,16 +1,19 @@
+<!-- Canonical agent usage guide. packaging/build_skill.py bundles this file into the PaperMaster skill as references/agent-usage.md. -->
 # PaperMaster agent usage
 
 PaperMaster is a local literature database and evidence store. Research agents use its command-line interface. The application does not open a network port.
 
-## Command
+## Prerequisite
 
-Use the stable launcher:
+Install the PaperMaster command-line executable and make it available as `papermaster` on `PATH`. The executable is named `papermaster-agent.exe`, and the distribution does not include a `papermaster` wrapper; create a wrapper such as `papermaster.cmd` that invokes the executable. If `papermaster` cannot be placed on `PATH`, set `PAPERMASTER_EXE` to the full executable path and invoke that path instead.
+
+The default library is `%USERPROFILE%\PaperMasterLibrary` on Windows and `~/PaperMasterLibrary` on other systems. Pass `--library DIRECTORY` before the subcommand, or set `PAPERMASTER_LIBRARY`, to use another library.
+
+## Command
 
 ```powershell
 papermaster --help
 ```
-
-The launcher is `C:\Users\19557\bin\papermaster.cmd` (or `/c/Users/19557/bin/papermaster` in Git Bash). If it is not on `PATH`, invoke the appropriate path directly. The default library is `C:\Users\19557\PaperMasterLibrary`. Pass `--library DIRECTORY` before the subcommand to use another library.
 
 ## Core concepts
 
@@ -18,7 +21,7 @@ The launcher is `C:\Users\19557\bin\papermaster.cmd` (or `/c/Users/19557/bin/pap
 - `revision` increases with every update, analysis, trash, restore, or replacement. Read it with `show` before a write.
 - `active` documents appear in search and listing. `trashed` documents remain readable and can be restored or permanently deleted.
 - Extracted pages are physical pages. `read` returns an `evidence_id` of the form `DOCUMENT:page:NUMBER`.
-- Search covers metadata, original page text, stored knowledge, or all sources. Imported terminology expansion is reported in `expanded_terms`; `--literal` disables it.
+- Search covers metadata, original page text, stored analyses, or all sources. Terminology expansion retained in the library is reported in `expanded_terms`; `--literal` disables it.
 
 ## Read operations
 
@@ -73,7 +76,7 @@ papermaster delete 0029 --confirm-permanent
 papermaster empty-trash --confirm-permanent
 ```
 
-Trash is recoverable; page evidence remains attached to the original identifier. Permanent deletion only accepts trashed records, destroys managed files, extracted pages, analysis, and history, and requires explicit user authorization plus `--confirm-permanent`. Never run permanent deletion without the user's clear instruction.
+Trash is recoverable; page evidence remains attached to the original identifier. Permanent deletion only accepts trashed records, destroys managed files, extracted pages, stored analyses, and history, and requires explicit user authorization plus `--confirm-permanent`. Never run permanent deletion without the user's clear instruction.
 
 ## Analysis content requirements
 

@@ -75,15 +75,16 @@ async function initialize() {
   ipcMain.handle('connection', async event => {
     validateSender(event);
     const status = await backend.request('stats');
-    const launcher = path.join(process.env.USERPROFILE || root, 'bin', 'papermaster.cmd');
     return [
       'PaperMaster 通过命令行接口供智能体调用。',
       '',
-      `命令启动器：${launcher}`,
       `文献库位置：${status.library}`,
+      '命令行可执行文件：papermaster-agent.exe',
+      '将可执行文件所在目录加入 PATH，并创建名为 papermaster 的包装脚本，或按技能说明使用 PAPERMASTER_EXE。',
       '',
-      'Claude Code：已安装用户级技能 papermaster；新会话中直接提出文献任务即可。',
-      'Codex：已在全局 AGENTS.md 中加入 PaperMaster 说明；新会话中直接提出文献任务即可。',
+      'Claude Code：安装用户级技能 papermaster 后，新会话中直接提出文献任务即可。',
+      'Codex：安装技能 papermaster 后，新会话中直接提出文献任务即可。',
+      '技能内的 references/agent-usage.md 是完整用法。',
       '',
       '命令行示例：',
       'papermaster stats',

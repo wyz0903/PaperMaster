@@ -5,7 +5,6 @@ import tempfile
 import unittest
 
 from papermaster.library import Library
-from papermaster.migration import import_existing
 
 
 class LibraryBehaviorTests(unittest.TestCase):
@@ -23,54 +22,6 @@ class LibraryBehaviorTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "revision_conflict"):
             self.library.update("paper", {"title": "Stale title"}, second_editor["revision"])
         self.assertEqual(self.library.get("paper")["title"], "Corrected title")
-
-    def test_organization_removal_preserves_records_and_removes_category_indexing(self):
-        self.library.add({"id": "paper", "title": "Research study", "tags": ["obsoletecategorytoken"]}, ["Original evidence"])
-        with self.library.connect() as db:
-            db.execute("ALTER TABLE documents ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'")
-            db.execute("CREATE TABLE collections(name TEXT PRIMARY KEY)")
-            db.execute("CREATE TABLE membership(collection TEXT,document_id TEXT)")
-            db.execute("INSERT INTO collections VALUES ('Historical project')")
-            db.execute("INSERT INTO membership VALUES ('Historical project','paper')")
-            db.execute("INSERT INTO metadata_fts VALUES ('paper','obsoletecategorytoken')")
-        migrated = Library(self.library.root)
-        self.assertEqual(migrated.stats()["active_documents"], 1)
-        self.assertEqual(migrated.read("paper", 1)["pages"][0]["text"], "Original evidence")
-        self.assertEqual(migrated.search("obsoletecategorytoken")["results"], [])
-        with migrated.connect() as db:
-            tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-            columns = {row["name"] for row in db.execute("PRAGMA table_info(documents)")}
-        self.assertFalse({"collections", "membership"} & tables)
-        self.assertNotIn("tags", columns)
-
-    def test_organization_purge_removes_source_and_history_values_without_changing_scientific_content(self):
-        analysis = {"author": "Researcher", "content": "Reported classification accuracy is 90 percent."}
-        self.library.add({"id": "paper", "title": "Classification methods"}, ["Original evidence"], analysis)
-        metadata = {"id": "paper", "title": "Classification methods", "categories": ["Obsolete subject"],
-                    "tags": ["Obsolete label"], "classification_source": {"basis": "Obsolete classification rationale"},
-                    "field_audit": {"collection_notes": "Obsolete collection audit", "title": "Verified"},
-                    "import_provenance": {"record_path": "original/record.json", "snapshot": {"tags": ["Old tag"]}}}
-        with self.library.connect() as db:
-            db.execute("UPDATE documents SET metadata=? WHERE id='paper'", (json.dumps(metadata),))
-            self.library._change(db, "paper", "update", {
-                "before": {"tags": ["Historical tag"], "title": "Old title"},
-                "after": {"categories": ["Historical subject"], "title": "Classification methods"},
-                "previous_analysis": analysis})
-            self.library._change(db, "paper", "remove_organization_metadata", {"removed_fields": {"tags": ["Removed tag"]}})
-            db.execute("DELETE FROM settings WHERE key='organization_data_purged'")
-        migrated = Library(self.library.root)
-        record = migrated.get("paper")
-        self.assertEqual(record["metadata"], {"id": "paper", "title": "Classification methods",
-            "field_audit": {"title": "Verified"},
-            "import_provenance": {"record_path": "original/record.json", "snapshot": {}}})
-        self.assertEqual(record["analysis"], analysis)
-        self.assertEqual(migrated.read("paper", 1)["pages"][0]["text"], "Original evidence")
-        history = migrated.history("paper")
-        self.assertNotIn("remove_organization_metadata", [item["action"] for item in history])
-        edit = next(item for item in history if item["action"] == "update")
-        self.assertEqual(edit["detail"], {"before": {"title": "Old title"},
-            "after": {"title": "Classification methods"}, "previous_analysis": analysis})
-        self.assertEqual(Library(self.library.root).get("paper")["revision"], record["revision"])
 
     def test_replacing_analysis_preserves_historical_evidence(self):
         original = {"summary": "Original interpretation", "sections": [{"evidence": [{"page": 1, "quote": "Source"}]}]}
@@ -142,12 +93,17 @@ class LibraryBehaviorTests(unittest.TestCase):
         self.assertNotIn("collections", record)
         self.assertEqual(self.library.stats()["active_documents"], 1)
 
-    def test_import_identifier_cannot_escape_managed_paper_directory(self):
+    def test_search_without_searchable_tokens_returns_empty_result(self):
+        self.library.add({"id": "paper", "title": "Study"}, ["Evidence"])
+        result = self.library.search("???", scope="all")
+        self.assertEqual(result, {"query": "???", "scope": "all", "expanded_terms": [], "results": [], "next_offset": None})
+
+    def test_import_metadata_rejects_managed_identity(self):
         source = self.create_pdf()
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "Unsupported import metadata fields"):
             self.library.import_pdf(source, {"id": "../../escaped", "title": "Unsafe identifier"})
-        self.assertFalse((self.workspace / "escaped.pdf").exists())
         self.assertEqual(self.library.stats()["active_documents"], 0)
+        self.assertFalse((self.library.root / "papers").exists())
 
     def test_import_rejects_organization_fields_before_writing_or_reusing_source(self):
         source = self.create_pdf()
@@ -177,44 +133,6 @@ class LibraryBehaviorTests(unittest.TestCase):
         self.assertEqual(self.library.read("preprint", 1)["pages"], before)
         self.assertEqual([item["action"] for item in self.library.history("preprint")],
                          ["restore", "trash", "import"])
-
-    def test_migration_retains_corrections_recognition_and_analysis_provenance(self):
-        source = self.workspace / "project" / "literature"
-        for directory in ("records", "papers", "text/OLD", "analysis"):
-            (source / directory).mkdir(parents=True)
-        original = source / "papers" / "OLD.pdf"
-        original.write_bytes(b"Original document retained during migration")
-        original_size = original.stat().st_size
-        correction = {"page": 1, "original": "frequency times 2", "replacement": "frequency times square root of 2",
-                      "verification": {"kind": "visual_pdf_page", "locator": "Physical page 1"}}
-        recognition = {"engine": "Windows.Media.Ocr", "status": "machine_ocr_unverified",
-                       "pages": {"2": "Text recovered from a scanned page"}}
-        analysis = {"summary": "Historical analysis", "coverage": {"pages_supplied": [1, 2]},
-                    "sections": [{"heading": "Method", "evidence": [{"page": 1, "quote": correction["replacement"]}]}]}
-        files = {
-            "records/OLD.json": {"id": "OLD", "title": "Imported study", "authors": ["Researcher"],
-                                 "source_paths": ["literature/papers/OLD.pdf"], "categories": ["Control"]},
-            "text/OLD/pages.json": {"extractor": "poppler-layout", "pages": ["frequency times 2", ""]},
-            "text/OLD/corrections.json": {"patches": [correction]},
-            "text/OLD/ocr.json": recognition,
-            "analysis/OLD.json": analysis,
-        }
-        for name, content in files.items():
-            (source / name).write_text(json.dumps(content), encoding="utf-8")
-        report = import_existing(self.library, source)
-        self.assertEqual((report["imported"], report["errors"]), (1, []))
-        pages = self.library.read("0001", 1, 2)["pages"]
-        self.assertEqual(pages[0]["text"], correction["replacement"])
-        self.assertEqual(pages[1]["text"], recognition["pages"]["2"])
-        imported = self.library.get("0001")
-        self.assertEqual(imported["analysis"], analysis)
-        provenance = imported["metadata"]["import_provenance"]
-        self.assertNotIn("categories", imported["metadata"])
-        self.assertEqual(provenance["text_corrections"]["patches"], [correction])
-        self.assertEqual(provenance["optical_character_recognition"]["status"], "machine_ocr_unverified")
-        self.assertEqual(original.stat().st_size, original_size)
-        repeated = import_existing(self.library, source)
-        self.assertEqual((repeated["imported"], repeated["skipped"]), (0, 1))
 
 
 if __name__ == "__main__":

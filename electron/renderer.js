@@ -18,7 +18,7 @@ function localizeError(error) {
 
 function textSource(value) {
   const source = value.split('+')[0];
-  const names = { embedded_text: '原文文字提取', optical_character_recognition: '光学字符识别', machine_ocr: '光学字符识别' };
+  const names = { embedded_text: '原文文字提取', optical_character_recognition: '光学字符识别' };
   return (names[source] || source) + (value.includes('verified_correction') ? '，已核对文字修正' : '');
 }
 
@@ -49,6 +49,8 @@ async function refresh() {
   $('empty-trash').disabled = counts.trashed_documents === 0;
   $('library-path').textContent = counts.library;
   $('query').disabled = state.view !== 'active';
+  $('scope').disabled = state.view !== 'active';
+  $('literal').disabled = state.view !== 'active';
   let response;
   if (state.view === 'duplicates') {
     const groups = await api.database('duplicates');

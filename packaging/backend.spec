@@ -4,7 +4,7 @@ root = Path(SPECPATH).parent
 a = Analysis(
     [str(root / 'run.py')],
     pathex=[str(root)],
-    hiddenimports=['papermaster.bridge', 'papermaster.migration', 'papermaster.numbering'],
+    hiddenimports=['papermaster.bridge'],
     excludes=['PySide6', 'PyQt6', 'PyQt5', 'PySide2', 'tkinter', 'matplotlib', 'IPython', 'pytest',
               'numpy', 'scipy', 'pandas', 'torch'],
 )
