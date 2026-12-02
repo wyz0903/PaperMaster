@@ -26,7 +26,7 @@ class LibraryBehaviorTests(unittest.TestCase):
     def test_replacing_analysis_preserves_historical_evidence(self):
         original = {"summary": "Original interpretation", "sections": [{"evidence": [{"page": 1, "quote": "Source"}]}]}
         self.library.add({"id": "paper", "title": "Study"}, ["Source"], original)
-        self.library.save_analysis("paper", {"author": "Research agent", "content": "New interpretation"}, 1)
+        self.library.save_analysis("paper", {"author": "Research agent", "summary": "New interpretation"}, 1)
         self.assertEqual(self.library.history("paper")[0]["detail"]["previous_analysis"], original)
 
     def test_related_preprint_identifier_is_not_publisher_identifier(self):
@@ -102,7 +102,7 @@ class LibraryBehaviorTests(unittest.TestCase):
         self.library.add({"id": "paper", "title": "Study"}, ["Evidence"])
         self.library.save_analysis("paper", {
             "author": "Research agent",
-            "content": "Energy tank interpretation",
+            "summary": "Energy tank interpretation",
             "sections": [{"heading": "Method", "text": "Passivity margin", "evidence": [{"page": 1, "quote": "Energy tank"}]}],
             "details": [{"title": "Mechanism", "claim": "Independent time steps", "conditions": "Forward diffusion"}],
         }, 1)
@@ -110,6 +110,14 @@ class LibraryBehaviorTests(unittest.TestCase):
         self.assertEqual(self.library.search("independent time steps", scope="analysis")["results"][0]["id"], "paper")
         for structural in ("sections", "details", "schema_version", "pdf_sha256"):
             self.assertEqual(self.library.search(structural, scope="analysis")["results"], [])
+
+    def test_analysis_requires_summary_and_list_fields(self):
+        self.library.add({"id": "paper", "title": "Study"})
+        with self.assertRaisesRegex(ValueError, "summary"):
+            self.library.save_analysis("paper", {"author": "Research agent", "content": "Free text"}, 1)
+        with self.assertRaisesRegex(ValueError, "sections"):
+            self.library.save_analysis("paper", {"author": "Research agent", "summary": "Interpretation", "sections": "Method"}, 1)
+        self.library.save_analysis("paper", {"author": "Research agent", "summary": "Interpretation"}, 1)
 
     def test_empty_analysis_has_no_search_entry(self):
         self.library.add({"id": "empty", "title": "Empty analysis"})
@@ -125,9 +133,17 @@ class LibraryBehaviorTests(unittest.TestCase):
         for query in ("Translated title marker", "Translation marker phrase", "Summary marker phrase"):
             self.assertEqual(self.library.search(query, scope="metadata")["results"][0]["id"], "translated")
 
+    def test_search_returns_matching_metadata_and_analysis_snippets(self):
+        self.library.add({"id": "paper", "title": "Study", "abstract": "Unique bibliographic abstract phrase"})
+        self.library.save_analysis("paper", {"author": "Research agent", "summary": "Unique analysis interpretation phrase"}, 1)
+        metadata_hit = self.library.search("Unique bibliographic abstract phrase", scope="metadata")["results"][0]
+        self.assertIn("Unique bibliographic abstract phrase", metadata_hit["snippet"])
+        analysis_hit = self.library.search("Unique analysis interpretation phrase", scope="analysis")["results"][0]
+        self.assertIn("Unique analysis interpretation phrase", analysis_hit["snippet"])
+
     def test_reindex_rebuilds_bibliographic_page_and_analysis_indexes(self):
         self.library.add({"id": "paper", "title": "Indexed title"}, ["Indexed page evidence"])
-        self.library.save_analysis("paper", {"author": "Research agent", "content": "Analysis marker"}, 1)
+        self.library.save_analysis("paper", {"author": "Research agent", "summary": "Analysis marker"}, 1)
         with self.library.connect() as db:
             for table in ("metadata_fts", "page_fts", "analysis_fts"):
                 db.execute(f"DELETE FROM {table}")

@@ -64,7 +64,23 @@ Store an analysis:
 papermaster analysis 0029 --file analysis.json --revision 8
 ```
 
-`analysis.json` must contain a non-empty `author` and `content`. Put reading coverage, evidence gaps, and physical-page references in the content. Stored analysis is an authored interpretation. Cite physical pages for its claims; `pages` holds the original text.
+`analysis.json` must contain a non-empty `author` and `summary`. Use `sections` and `details` for structured claims and `evidence` for physical-page support:
+
+```json
+{
+  "author": "Research agent",
+  "summary": "Self-contained interpretation; state reading coverage and evidence gaps.",
+  "sections": [
+    {"heading": "Research question", "text": "...", "evidence": [{"page": 1, "quote": "..."}]}
+  ],
+  "details": [
+    {"title": "Mechanism", "claim": "...", "conditions": "...", "terms": ["..."],
+     "evidence": [{"page": 2, "quote": "..."}]}
+  ]
+}
+```
+
+`sections` and `details` are arrays of objects; both are optional. Evidence entries use physical page numbers and verbatim quotes. Stored analysis is an authored interpretation; `pages` holds the original text.
 
 ## Recoverable and permanent removal
 
@@ -89,6 +105,13 @@ papermaster reindex
 ## Analysis content requirements
 
 Follow the paper's own research question, methods, assumptions, experimental conditions, results, and limitations, preserving its emphasis. Do not tailor coverage or emphasis to the current task, project, conversation, or other documents in context. Keep task-specific relevance outside the stored analysis. Distinguish authors' claims, reported findings, and agent interpretations. State actual reading coverage and evidence gaps; do not imply that unread material was reviewed.
+
+## Exploration and synthesis
+
+- Decompose the research question into problem, method, application, and adjacent-field terms; search each angle, including Chinese and English variants and stored analyses.
+- Read the original physical pages before relying on a stored analysis; read whole papers when understanding matters, not only the top-ranked snippet.
+- Inspect lower-ranked and cross-domain results; compare papers and report agreements, contradictions, assumptions, and evidence gaps.
+- Cite document identifiers and physical pages; distinguish authors' claims, reported findings, and your interpretation.
 
 ## Output and errors
 

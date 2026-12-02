@@ -19,7 +19,9 @@ Quick sequence:
 Rules:
 
 - Search first, then read physical pages.
+- Explore from multiple angles and read whole papers when understanding matters; compare papers and report contradictions, assumptions, and evidence gaps.
 - Distinguish original page text from stored analysis.
+- Store analyses with `author`, `summary`, `sections`, `details`, and physical-page `evidence`.
 - Read the current revision with `show` before `update`, `analysis`, or `replace`.
 - Trash is recoverable and requires a reason. Permanent deletion requires `--confirm-permanent` and explicit user authorization; only trashed documents can be deleted.
 - Do not claim to have read pages that were not read.

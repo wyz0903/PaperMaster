@@ -27,7 +27,7 @@ class ManagementTests(unittest.TestCase):
     def test_empty_trash_removes_managed_content_but_preserves_active_and_acquisition_files(self):
         old, source, managed = self.document("obsolete")
         current, _, current_file = self.document("current")
-        self.library.save_analysis(old, {"author": "Agent", "content": "Original analysis"}, 1)
+        self.library.save_analysis(old, {"author": "Agent", "summary": "Original analysis"}, 1)
         self.library.trash(old, "Removed")
         with self.assertRaises(ValueError):
             self.library.empty_trash()
@@ -82,13 +82,13 @@ class ManagementTests(unittest.TestCase):
         first, _, _ = self.document("first")
         second, _, _ = self.document("second")
         third, _, _ = self.document("third")
-        self.library.save_analysis(first, {"author": "Agent", "content": "First version only"}, 1)
+        self.library.save_analysis(first, {"author": "Agent", "summary": "First version only"}, 1)
         before = self.library.read(first)
         with self.assertRaisesRegex(ValueError, "revision_conflict"):
             self.library.replace_document(first, second, 1)
         self.library.replace_document(first, second, 2)
         self.assertEqual(self.library.read(first), before)
-        self.assertEqual(self.library.get(first)["analysis"]["content"], "First version only")
+        self.assertEqual(self.library.get(first)["analysis"]["summary"], "First version only")
         self.assertEqual(self.library.get(second)["analysis"], {})
         self.library.replace_document(second, third, 1)
         self.assertEqual(self.library.get(first)["canonical_id"], third)

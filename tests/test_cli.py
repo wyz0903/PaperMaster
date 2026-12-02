@@ -71,7 +71,7 @@ class CliTests(unittest.TestCase):
 
         analysis = self.write_json("analysis.json", {
             "author": "Research agent",
-            "content": "Evidence on physical page 1.",
+            "summary": "Evidence on physical page 1.",
         })
         result = self.run_cli("analysis", identifier, "--file", str(analysis), "--revision", "2")
         self.assertEqual(json.loads(result.stdout)["revision"], 3)

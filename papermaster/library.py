@@ -99,6 +99,13 @@ def analysis_text(value):
     return ""
 
 
+def matching_snippet(text, terms):
+    normalized = normalize(text)
+    positions = [normalized.find(normalize(term)) for term in terms]
+    start = max(0, min((position for position in positions if position >= 0), default=0) - 120)
+    return text[start:start + 650]
+
+
 def strip_organization_fields(value):
     if isinstance(value, dict):
         removed = {"categories", "tags", "collections", "classification_source", "collection_notes"}
@@ -271,11 +278,10 @@ class Library:
                     item["match_source"] = kind
                     if kind == "fulltext":
                         text = db.execute("SELECT text FROM pages WHERE document_id=? AND number=?", (item["id"], item["page"])).fetchone()[0]
-                        positions = [normalize(text).find(normalize(term)) for term in [*expanded, *query.split()]]
-                        start = max(0, min((p for p in positions if p >= 0), default=0) - 120)
-                        item["snippet"] = text[start:start + 650]
                     else:
-                        item["snippet"] = item["title"]
+                        source = self._record(db.execute("SELECT * FROM documents WHERE id=?", (item["id"],)).fetchone())
+                        text = analysis_text(source["analysis"]) if kind == "analysis" else metadata_text(source)
+                    item["snippet"] = matching_snippet(text, [*expanded, *query.split()])
                     hits.append(item)
         hits.sort(key=lambda item: (0 if item["match_source"] == "metadata" else 1, item["score"], item["id"]))
         seen, results = set(), []
@@ -407,8 +413,16 @@ class Library:
         return self.get(identifier, include_analysis=False)
 
     def save_analysis(self, identifier, analysis, expected_revision):
-        if not isinstance(analysis, dict) or not analysis.get("author") or not analysis.get("content"):
-            raise ValueError("Analysis must include author and content; include physical-page evidence in content.")
+        if not isinstance(analysis, dict):
+            raise ValueError("Analysis must be a JSON object.")
+        if not isinstance(analysis.get("author"), str) or not analysis["author"].strip():
+            raise ValueError("Analysis must include a non-empty author.")
+        if not isinstance(analysis.get("summary"), str) or not analysis["summary"].strip():
+            raise ValueError("Analysis must include a non-empty summary.")
+        for field in ("sections", "details"):
+            value = analysis.get(field)
+            if value is not None and (not isinstance(value, list) or any(not isinstance(item, dict) for item in value)):
+                raise ValueError(f"Analysis {field} must be a list of objects.")
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             previous = db.execute("SELECT analysis FROM documents WHERE id=?", (identifier,)).fetchone()
