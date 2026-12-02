@@ -113,6 +113,26 @@ class CliTests(unittest.TestCase):
         self.assertEqual((result["documents"], result["pages"]), (1, 1))
         self.assertEqual(json.loads(self.run_cli("search", "Indexed", "--scope", "fulltext").stdout)["results"][0]["id"], identifier)
 
+    def test_batch_import_supports_multiple_paths_and_directories(self):
+        directory = self.workspace / "batch"
+        directory.mkdir()
+        first = self.create_pdf("batch/first.pdf", "First evidence")
+        second = self.create_pdf("batch/second.pdf", "Second evidence")
+        nested = directory / "nested"
+        nested.mkdir()
+        self.create_pdf("batch/nested/third.pdf", "Third evidence")
+
+        result = json.loads(self.run_cli("import", str(directory)).stdout)
+        self.assertEqual((result["sources"], result["imported"], result["reused"], result["errors"]), (2, 2, 0, []))
+        result = json.loads(self.run_cli("import", str(first), str(second)).stdout)
+        self.assertEqual((result["imported"], result["reused"]), (0, 2))
+        result = json.loads(self.run_cli("import", str(directory), "--recursive").stdout)
+        self.assertEqual((result["imported"], result["reused"]), (1, 2))
+
+        metadata = self.write_json("batch-metadata.json", {"title": "Batch metadata"})
+        rejected = self.run_cli("import", str(first), str(second), "--metadata", str(metadata), expected=1)
+        self.assertIn("single PDF", rejected.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

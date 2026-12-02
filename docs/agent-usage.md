@@ -41,14 +41,16 @@ papermaster export 0029 0030 --output references.bib
 
 ## Write operations
 
-Import a local PDF:
+Import local PDFs:
 
 ```powershell
 papermaster import "C:\Papers\selected.pdf"
 papermaster import "C:\Papers\selected.pdf" --metadata metadata.json
+papermaster import "C:\Papers\first.pdf" "C:\Papers\second.pdf"
+papermaster import "C:\Papers" --recursive
 ```
 
-The optional metadata file is a JSON object. Allowed fields are `title`, `authors`, `year`, `doi`, `venue`, `abstract`, `version_type`, `source_urls`, and `metadata_evidence`. Other fields are rejected before any file is copied. The source file is preserved; the managed copy is stored in `papers/`.
+Directories are scanned for PDF files; `--recursive` includes subdirectories. `--metadata` requires exactly one PDF. The result reports `sources`, `imported`, `reused`, `results`, and per-file `errors`; a single successful import also includes `id` and `created`. The optional metadata file is a JSON object. Allowed fields are `title`, `authors`, `year`, `doi`, `venue`, `abstract`, `version_type`, `source_urls`, and `metadata_evidence`. Other fields are rejected before any file is copied. The source file is preserved; the managed copy is stored in `papers/`.
 
 Edit bibliographic fields or the metadata object:
 
@@ -86,13 +88,14 @@ papermaster analysis 0029 --file analysis.json --revision 8
 
 ```powershell
 papermaster trash 0029 --reason "Duplicate preprint; published version retained" --retain 0030
-papermaster restore 0029
+papermaster trash 0029 0031 --reason "Batch cleanup"
+papermaster restore 0029 0031
 papermaster replace 0029 0030 --revision 9
 papermaster delete 0029 --confirm-permanent
 papermaster empty-trash --confirm-permanent
 ```
 
-Trash is recoverable; page evidence remains attached to the original identifier. Permanent deletion only accepts trashed records, destroys managed files, extracted pages, stored analyses, and history, and requires explicit user authorization plus `--confirm-permanent`. Never run permanent deletion without the user's clear instruction.
+`--retain` accepts one identifier. Batch trash and restore report per-document `results` and `errors`; single operations also include the document `id` and `status`. Trash is recoverable; page evidence remains attached to the original identifier. Permanent deletion only accepts trashed records, destroys managed files, extracted pages, stored analyses, and history, and requires explicit user authorization plus `--confirm-permanent`. Never run permanent deletion without the user's clear instruction.
 
 ## Maintenance
 

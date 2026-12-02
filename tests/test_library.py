@@ -191,6 +191,23 @@ class LibraryBehaviorTests(unittest.TestCase):
         self.assertEqual([item["action"] for item in self.library.history("preprint")],
                          ["restore", "trash", "import"])
 
+    def test_batch_trash_and_restore_report_results(self):
+        self.library.add({"id": "first", "title": "First study"})
+        self.library.add({"id": "second", "title": "Second study"})
+        result = self.library.trash_many(["first", "second"], "Batch cleanup")
+        self.assertEqual(result["trashed"], 2)
+        self.assertEqual(self.library.stats()["active_documents"], 0)
+        result = self.library.restore_many(["first", "second"])
+        self.assertEqual(result["restored"], 2)
+        self.assertEqual(self.library.stats()["active_documents"], 2)
+        result = self.library.trash_many(["first", "missing"], "Batch cleanup")
+        self.assertEqual(result["trashed"], 1)
+        self.assertEqual(result["errors"][0]["id"], "missing")
+        with self.assertRaisesRegex(ValueError, "one identifier"):
+            self.library.trash_many(["first", "second"], "Batch cleanup", "first")
+        result = self.library.restore_many(["first"])
+        self.assertEqual(result["id"], "first")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -22,6 +22,7 @@ Rules:
 - Explore from multiple angles and read whole papers when understanding matters; compare papers and report contradictions, assumptions, and evidence gaps.
 - Distinguish original page text from stored analysis.
 - Store analyses with `author`, `summary`, `sections`, `details`, and physical-page `evidence`.
+- Batch operations: `import` accepts multiple PDFs or a directory; `trash` and `restore` accept multiple identifiers.
 - Read the current revision with `show` before `update`, `analysis`, or `replace`.
 - Trash is recoverable and requires a reason. Permanent deletion requires `--confirm-permanent` and explicit user authorization; only trashed documents can be deleted.
 - Do not claim to have read pages that were not read.

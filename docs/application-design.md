@@ -74,6 +74,6 @@ Dated migration reports record past states. Use `papermaster stats` for current 
 
 ## Validation
 
-Tests verify original-source preservation, physical-page evidence, Chinese/English queries, result continuation, terminology expansion, revision conflicts, repeat import, recoverable cleanup, and stored-analysis history.
+Tests verify original-source preservation, physical-page evidence, Chinese/English queries, result continuation, terminology expansion, revision conflicts, repeat import, batch import, batch trash and restore, recoverable cleanup, and stored-analysis history.
 
 Subprocess checks exercise Unicode, embedded newlines, request correlation, invalid-request recovery, persistence, explicit library paths, and clean connection shutdown. The packaged agent executable is checked through its bridge protocol when `PAPERMASTER_TEST_EXECUTABLE` is set. Automated tests cover the Electron process wrapper; renderer and retained-library connection checks are manual. The desktop interface was exercised against the retained library for search, selection, analysis display, empty-state recovery, and read-only operation rejection.

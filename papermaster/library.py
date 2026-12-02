@@ -371,6 +371,41 @@ class Library:
             target.unlink()
             return {"id": existing[0], "created": False}
 
+    def import_paths(self, paths, metadata=None, recursive=False):
+        sources = []
+        for value in paths:
+            path = Path(value).resolve()
+            if path.is_dir():
+                entries = path.glob("**/*" if recursive else "*")
+                sources.extend(sorted(item for item in entries if item.is_file() and item.suffix.lower() == ".pdf"))
+            else:
+                sources.append(path)
+        sources = list(dict.fromkeys(sources))
+        if not sources:
+            raise ValueError("No PDF documents found.")
+        if metadata is not None and len(sources) != 1:
+            raise ValueError("Metadata can only be supplied with a single PDF.")
+        results, errors = [], []
+        for source in sources:
+            try:
+                result = self.import_pdf(source, metadata)
+            except (OSError, ValueError) as error:
+                errors.append({"path": str(source), "error": str(error)})
+            else:
+                results.append({"path": str(source), **result})
+        if len(sources) == 1 and errors:
+            raise ValueError(errors[0]["error"])
+        response = {
+            "sources": len(sources),
+            "imported": sum(1 for item in results if item["created"]),
+            "reused": sum(1 for item in results if not item["created"]),
+            "results": results,
+            "errors": errors,
+        }
+        if len(results) == 1 and not errors:
+            response.update(results[0])
+        return response
+
     def update(self, identifier, changes, expected_revision):
         allowed = {"title", "authors", "year", "doi", "venue", "abstract", "version_type", "metadata"}
         if not changes or set(changes) - allowed:
@@ -476,6 +511,40 @@ class Library:
                 raise ValueError(f"Unknown document: {identifier}")
             self._change(db, identifier, "restore", {})
         return {"id": identifier, "status": "active"}
+
+    def trash_many(self, identifiers, reason, canonical_id=None):
+        if not reason.strip():
+            raise ValueError("A cleanup reason is required.")
+        identifiers = list(dict.fromkeys(identifiers))
+        if canonical_id is not None and len(identifiers) != 1:
+            raise ValueError("A retained document can only be supplied with one identifier.")
+        results, errors = [], []
+        for identifier in identifiers:
+            try:
+                results.append(self.trash(identifier, reason, canonical_id))
+            except (OSError, ValueError) as error:
+                errors.append({"id": identifier, "error": str(error)})
+        if len(identifiers) == 1 and errors:
+            raise ValueError(errors[0]["error"])
+        response = {"trashed": len(results), "results": results, "errors": errors}
+        if len(results) == 1 and not errors:
+            response.update(results[0])
+        return response
+
+    def restore_many(self, identifiers):
+        identifiers = list(dict.fromkeys(identifiers))
+        results, errors = [], []
+        for identifier in identifiers:
+            try:
+                results.append(self.restore(identifier))
+            except (OSError, ValueError) as error:
+                errors.append({"id": identifier, "error": str(error)})
+        if len(identifiers) == 1 and errors:
+            raise ValueError(errors[0]["error"])
+        response = {"restored": len(results), "results": results, "errors": errors}
+        if len(results) == 1 and not errors:
+            response.update(results[0])
+        return response
 
     def replace_document(self, identifier, replacement_id, expected_revision):
         if identifier == replacement_id:

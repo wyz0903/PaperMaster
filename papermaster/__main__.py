@@ -44,8 +44,9 @@ def parser():
     read.add_argument("--first", type=int, default=1)
     read.add_argument("--last", type=int)
     add = commands.add_parser("import")
-    add.add_argument("path", type=Path)
+    add.add_argument("paths", nargs="+", type=Path)
     add.add_argument("--metadata", type=Path)
+    add.add_argument("--recursive", action="store_true", help="Include PDFs in subdirectories")
     update = commands.add_parser("update")
     update.add_argument("id")
     update.add_argument("--changes", type=Path, required=True, help="JSON file containing changed fields")
@@ -55,12 +56,13 @@ def parser():
     analysis.add_argument("--file", type=Path, required=True)
     analysis.add_argument("--revision", type=int, required=True)
     trash = commands.add_parser("trash")
-    trash.add_argument("id")
+    trash.add_argument("ids", nargs="+")
     trash.add_argument("--reason", required=True)
     trash.add_argument("--retain")
-    for name in ("restore", "history"):
-        command = commands.add_parser(name)
-        command.add_argument("id")
+    restore = commands.add_parser("restore")
+    restore.add_argument("ids", nargs="+")
+    history = commands.add_parser("history")
+    history.add_argument("id")
     export = commands.add_parser("export")
     export.add_argument("ids", nargs="+")
     export.add_argument("--output", type=Path)
@@ -105,15 +107,15 @@ def main():
             value = library.read(args.id, args.first, args.last)
         elif command == "import":
             metadata = json.loads(args.metadata.read_text(encoding="utf-8-sig")) if args.metadata else None
-            value = library.import_pdf(args.path, metadata)
+            value = library.import_paths(args.paths, metadata, args.recursive)
         elif command == "update":
             value = library.update(args.id, json.loads(args.changes.read_text(encoding="utf-8-sig")), args.revision)
         elif command == "analysis":
             value = library.save_analysis(args.id, json.loads(args.file.read_text(encoding="utf-8-sig")), args.revision)
         elif command == "trash":
-            value = library.trash(args.id, args.reason, args.retain)
+            value = library.trash_many(args.ids, args.reason, args.retain)
         elif command == "restore":
-            value = library.restore(args.id)
+            value = library.restore_many(args.ids)
         elif command == "history":
             value = library.history(args.id)
         elif command == "export":
