@@ -124,6 +124,73 @@ async function exportSelection() {
   }
 }
 
+async function listAllActiveIdentifiers() {
+  const identifiers = [];
+  let offset = 0;
+  while (true) {
+    const response = await api.database('list', { status: 'active', limit: 2000, offset });
+    identifiers.push(...response.results.map(record => record.id));
+    if (response.next_offset === null) break;
+    offset = response.next_offset;
+  }
+  return identifiers;
+}
+
+async function selectAllResults() {
+  const query = $('query').value.trim();
+  const scope = state.scope;
+  const literal = $('literal').checked;
+  const limit = query ? 200 : 2000;
+  const identifiers = [];
+  let offset = 0;
+  $('select-all').disabled = true;
+  status('正在读取当前视图的全部文献…');
+  try {
+    while (true) {
+      const response = query
+        ? await api.database('search', { query, scope, limit, offset, literal })
+        : await api.database('list', { status: 'active', limit, offset });
+      identifiers.push(...response.results.map(record => record.id));
+      if (response.next_offset === null) break;
+      offset = response.next_offset;
+    }
+  } finally {
+    $('select-all').disabled = document.querySelectorAll('#documents .select-box').length === 0;
+  }
+  if (query !== $('query').value.trim() || scope !== state.scope) {
+    status('检索条件已变化，请重新选择。');
+    return;
+  }
+  if (!identifiers.length) {
+    status('当前视图没有可选择的文献。');
+    return;
+  }
+  for (const identifier of identifiers) state.checked.add(identifier);
+  document.querySelectorAll('#documents tr').forEach(row => {
+    const box = row.querySelector('.select-box');
+    if (box) box.checked = state.checked.has(row.dataset.id);
+  });
+  renderSelection();
+  syncVisibleSelection();
+  status(`已选择当前视图的 ${formatNumber(identifiers.length)} 篇文献，共 ${formatNumber(state.checked.size)} 篇。`);
+}
+
+async function exportAll() {
+  status('正在读取全部文献…');
+  const identifiers = await listAllActiveIdentifiers();
+  if (!identifiers.length) {
+    status('文献库中没有可导出的文献。');
+    return;
+  }
+  status(`正在生成全部 ${formatNumber(identifiers.length)} 篇文献的共享包…`);
+  const result = await api.exportShared(identifiers);
+  if (result) {
+    status(`已导出全部 ${formatNumber(result.documents)} 篇文献、${formatNumber(result.analyses)} 份分析记录的共享包。`);
+  } else {
+    status('已取消导出。');
+  }
+}
+
 function shareStatusLabel(status) {
   if (status === 'same_file') return '已有同一 PDF';
   if (status === 'same_paper') return '书目匹配，文件不同';
@@ -322,6 +389,9 @@ async function refresh() {
   $('result-count').textContent = response.total === undefined
     ? `本页 ${response.results.length} 篇`
     : `共 ${formatNumber(response.total)} 篇`;
+  $('select-all').textContent = query ? '全选结果' : '全选全部';
+  $('select-all').title = query ? '选择当前检索结果中的全部文献' : '选择文献库中的全部文献';
+  $('select-all').disabled = response.results.length === 0;
   $('search-note').textContent = response.expanded_terms?.length ? '已扩展检索术语' : '';
   $('search-note').title = (response.expanded_terms || []).join('、');
 
@@ -586,7 +656,8 @@ async function importDocuments() {
 
 $('import').addEventListener('click', () => run(importDocuments));
 $('share').addEventListener('click', () => run(openShareDialog));
-$('export-share').addEventListener('click', () => run(exportSelection));
+$('export-all').addEventListener('click', () => run(exportAll));
+$('select-all').addEventListener('click', () => run(selectAllResults));
 $('refresh').addEventListener('click', () => run(refresh));
 $('clear-selection').addEventListener('click', clearSelection);
 $('export-selection').addEventListener('click', () => run(exportSelection));
@@ -674,6 +745,7 @@ api.onShortcut(action => {
   if (action === 'import') run(importDocuments);
   else if (action === 'share') run(openShareDialog);
   else if (action === 'export-share') run(exportSelection);
+  else if (action === 'export-all') run(exportAll);
   else run(refresh);
 });
 document.addEventListener('keydown', event => {

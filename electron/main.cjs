@@ -140,7 +140,8 @@ async function initialize() {
     { label: '文件', submenu: [
       { label: '导入文献…', accelerator: 'CmdOrCtrl+O', click: () => window.webContents.send('shortcut', 'import') },
       { label: '导入共享包…', accelerator: 'CmdOrCtrl+Shift+O', click: () => window.webContents.send('shortcut', 'share') },
-      { label: '导出共享包…', accelerator: 'CmdOrCtrl+Shift+E', click: () => window.webContents.send('shortcut', 'export-share') },
+      { label: '导出所选共享包…', accelerator: 'CmdOrCtrl+Shift+E', click: () => window.webContents.send('shortcut', 'export-share') },
+      { label: '导出全部共享包…', click: () => window.webContents.send('shortcut', 'export-all') },
       { type: 'separator' },
       { role: 'quit', label: '退出' },
     ] },

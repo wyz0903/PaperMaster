@@ -23,7 +23,7 @@
       <div class="rail-actions">
         <button id="import" class="button primary" type="button">导入 PDF</button>
         <button id="share" class="button" type="button">导入共享包</button>
-        <button id="export-share" class="button" type="button" title="勾选文献后导出共享包">导出共享包</button>
+        <button id="export-all" class="button" type="button" title="导出全部活跃文献的共享包">导出全部</button>
         <button id="refresh" class="button" type="button" title="刷新数据库（F5）">刷新</button>
       </div>
       <footer class="library-location">
@@ -56,7 +56,10 @@
           <h2 id="view-title">全部文献</h2>
           <p id="view-description">按题名、作者、摘要与原文检索。</p>
         </div>
-        <span id="result-count">正在读取…</span>
+        <div class="catalog-heading-meta">
+          <button id="select-all" class="button quiet select-all" type="button" title="选择当前视图的全部文献" disabled>全选</button>
+          <span id="result-count">正在读取…</span>
+        </div>
       </div>
 
       <div id="selection-bar" class="selection-bar" hidden>
