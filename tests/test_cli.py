@@ -15,9 +15,9 @@ class CliTests(unittest.TestCase):
         self.workspace = Path(self.temporary.name)
         self.root = self.workspace / "library"
 
-    def run_cli(self, *arguments, expected=0):
+    def run_cli(self, *arguments, expected=0, root=None):
         result = subprocess.run(
-            [sys.executable, "-m", "papermaster", "--library", str(self.root), *arguments],
+            [sys.executable, "-m", "papermaster", "--library", str(root or self.root), *arguments],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -75,6 +75,10 @@ class CliTests(unittest.TestCase):
         })
         result = self.run_cli("analysis", identifier, "--file", str(analysis), "--revision", "2")
         self.assertEqual(json.loads(result.stdout)["revision"], 3)
+        shown = json.loads(self.run_cli("show", identifier, "--analyses").stdout)
+        self.assertEqual(shown["analysis_count"], 1)
+        self.assertEqual(shown["analyses"][0]["content"]["summary"], "Evidence on physical page 1.")
+        self.assertNotIn("analyses", json.loads(self.run_cli("show", identifier).stdout))
 
         replacement_source = self.create_pdf("replacement.pdf", "Replacement evidence")
         replacement_metadata = self.write_json("replacement.json", {"title": "Replacement"})
@@ -112,6 +116,54 @@ class CliTests(unittest.TestCase):
         result = json.loads(self.run_cli("reindex").stdout)
         self.assertEqual((result["documents"], result["pages"]), (1, 1))
         self.assertEqual(json.loads(self.run_cli("search", "Indexed", "--scope", "fulltext").stdout)["results"][0]["id"], identifier)
+
+    def test_export_bundle_command(self):
+        source = self.create_pdf("share.pdf", "Shared evidence")
+        identifier = json.loads(self.run_cli("import", str(source)).stdout)["id"]
+        output = self.workspace / "share.papermaster"
+        result = json.loads(self.run_cli("export-bundle", identifier, "--output", str(output)).stdout)
+        self.assertEqual(result["documents"], 1)
+        self.assertTrue(output.is_file())
+
+    def test_import_bundle_command(self):
+        source = self.create_pdf("share.pdf", "Shared evidence")
+        identifier = json.loads(self.run_cli("import", str(source)).stdout)["id"]
+        analysis = self.write_json("share-analysis.json", {"author": "Alice", "summary": "Shared view"})
+        self.run_cli("analysis", identifier, "--file", str(analysis), "--revision", "1")
+        bundle = self.workspace / "share.papermaster"
+        self.run_cli("export-bundle", identifier, "--output", str(bundle))
+        destination = self.workspace / "destination"
+        report = json.loads(self.run_cli("import-bundle", str(bundle), "--dry-run", root=destination).stdout)
+        self.assertEqual(report["counts"]["new"], 1)
+        imported = json.loads(self.run_cli("import-bundle", str(bundle), root=destination).stdout)
+        self.assertEqual((imported["imported"], imported["skipped"], imported["errors"]), (1, 0, 0))
+        records = json.loads(self.run_cli("list", root=destination).stdout)
+        self.assertEqual(records["total"], 1)
+
+    def test_import_bundle_resolution_file(self):
+        source = self.create_pdf("shared.pdf", "Shared evidence")
+        identifier = json.loads(self.run_cli("import", str(source)).stdout)["id"]
+        shared = self.write_json("shared-analysis.json", {"author": "Alice", "summary": "Shared view"})
+        self.run_cli("analysis", identifier, "--file", str(shared), "--revision", "1")
+        bundle = self.workspace / "shared.papermaster"
+        self.run_cli("export-bundle", identifier, "--output", str(bundle))
+        destination = self.workspace / "destination"
+        local_id = json.loads(self.run_cli("import", str(source), root=destination).stdout)["id"]
+        local = self.write_json("local-analysis.json", {"author": "Alice", "summary": "Local view"})
+        self.run_cli("analysis", local_id, "--file", str(local), "--revision", "1", root=destination)
+        report = json.loads(self.run_cli("import-bundle", str(bundle), "--dry-run", root=destination).stdout)
+        item = report["documents"][0]
+        self.assertEqual(item["status"], "same_file")
+        self.assertEqual(item["analysis_conflicts"][0]["author"], "Alice")
+        resolutions = self.write_json("resolutions.json", {item["key"]: "keep-shared"})
+        result = json.loads(self.run_cli(
+            "import-bundle", str(bundle), "--resolutions", str(resolutions), root=destination).stdout)
+        self.assertEqual((result["merged"], result["errors"]), (1, 0))
+        shown = json.loads(self.run_cli("show", local_id, "--analyses", root=destination).stdout)
+        self.assertEqual(shown["analyses"][0]["content"]["summary"], "Shared view")
+        self.assertEqual(shown["analyses"][0]["origin"], "shared")
+        self.run_cli("import-bundle", str(bundle), "--dry-run", "--resolutions", str(resolutions),
+                     root=destination, expected=2)
 
     def test_batch_import_supports_multiple_paths_and_directories(self):
         directory = self.workspace / "batch"

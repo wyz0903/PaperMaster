@@ -1,6 +1,6 @@
 # PaperMaster
 
-A local literature database with an agent-facing command-line interface and a desktop reading interface. It imports local PDF files, extracts physical-page text, stores evidence-backed analyses, and supports search, citation export, and library management. The desktop interface supports search, bibliographic inspection, stored analyses, page evidence, PDF opening, import, and citation export; editing and removal are command-line operations. Subject classification, tagging, project collections, and PDF annotation are outside the application.
+A local literature database with an agent-facing command-line interface and a desktop reading interface. It imports local PDF files, extracts physical-page text, stores evidence-backed analyses from multiple authors, and supports search, citation export, library management, and portable team share bundles. The desktop interface supports search, bibliographic inspection, all stored analyses, page evidence, PDF opening, import, citation export, multi-document selection, share-bundle export, and a conflict dialog for share-bundle import; destructive management remains a command-line operation. Subject classification, tagging, project collections, and PDF annotation are outside the application.
 
 ## Documentation map
 
@@ -13,7 +13,7 @@ The command-line interface is the single agent-facing interface. The desktop app
 
 ## Run
 
-Open `dist/0.5.0/PaperMaster-win32-x64/PaperMaster.exe`. Keep the entire distribution folder together. It includes Electron and a packaged Python database executable; install the full folder and run the application.
+Open `dist/0.6.0/PaperMaster-win32-x64/PaperMaster.exe`. Keep the entire distribution folder together. It includes Electron and a packaged Python database executable; install the full folder and run the application.
 
 ## Library
 
@@ -28,10 +28,10 @@ The library was created by the 2026-11-02 migration and continues to receive imp
 The command-line executable is:
 
 ```text
-dist/0.5.0/PaperMaster-win32-x64/resources/papermaster-agent/papermaster-agent.exe
+dist/0.6.0/PaperMaster-win32-x64/resources/papermaster-agent/papermaster-agent.exe
 ```
 
-Create a `papermaster` wrapper on `PATH` that invokes the shipped `papermaster-agent.exe`; `docs/agent-usage.md` documents the wrapper, the `PAPERMASTER_EXE` fallback, and every command. The distribution can be installed at any location. Research agents call the command-line interface directly.
+Create a `papermaster` wrapper on `PATH` that invokes the shipped `papermaster-agent.exe`; `docs/agent-usage.md` documents the wrapper, the `PAPERMASTER_EXE` fallback, every command, and the share-bundle conflict resolutions. The distribution can be installed at any location. Research agents call the command-line interface directly. `export-bundle` writes one portable `.papermaster` file containing selected PDFs, bibliographic records, page text, and analyses; `import-bundle` inspects a received file before applying chosen resolutions.
 
 `packaging/build_skill.py` bundles `skill/SKILL.md`, `skill/agents/openai.yaml`, and `docs/agent-usage.md` (as `references/agent-usage.md`) into `dist/papermaster.skill`. To install the skill for Claude Code or Codex, pass that client's skills directory with `--target`; the clients use the same commands.
 

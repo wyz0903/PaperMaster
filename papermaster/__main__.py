@@ -38,7 +38,7 @@ def parser():
     search.add_argument("--literal", action="store_true", help="Disable imported terminology expansion")
     show = commands.add_parser("show")
     show.add_argument("id")
-    show.add_argument("--analysis", action="store_true")
+    show.add_argument("--analyses", action="store_true")
     read = commands.add_parser("read")
     read.add_argument("id")
     read.add_argument("--first", type=int, default=1)
@@ -66,6 +66,14 @@ def parser():
     export = commands.add_parser("export")
     export.add_argument("ids", nargs="+")
     export.add_argument("--output", type=Path)
+    bundle = commands.add_parser("export-bundle", help="Export selected documents as a portable share bundle")
+    bundle.add_argument("ids", nargs="+")
+    bundle.add_argument("--output", type=Path, required=True)
+    receive = commands.add_parser("import-bundle", help="Inspect or import a portable share bundle")
+    receive.add_argument("path", type=Path)
+    group = receive.add_mutually_exclusive_group()
+    group.add_argument("--dry-run", action="store_true", help="Report conflicts without changing the library")
+    group.add_argument("--resolutions", type=Path, help="JSON mapping from bundle key to a conflict resolution")
     return result
 
 
@@ -102,7 +110,7 @@ def main():
         elif command == "search":
             value = library.search(args.query, args.scope, args.limit, args.offset, args.literal)
         elif command == "show":
-            value = library.get(args.id, args.analysis)
+            value = library.get(args.id, args.analyses)
         elif command == "read":
             value = library.read(args.id, args.first, args.last)
         elif command == "import":
@@ -126,6 +134,14 @@ def main():
             else:
                 print(value)
                 return
+        elif command == "export-bundle":
+            value = library.export_bundle(args.ids, args.output)
+        elif command == "import-bundle":
+            if args.dry_run:
+                value = library.inspect_bundle(args.path)
+            else:
+                resolutions = json.loads(args.resolutions.read_text(encoding="utf-8-sig")) if args.resolutions else None
+                value = library.import_bundle(args.path, resolutions)
         print(json.dumps(value, ensure_ascii=False, indent=2))
     except (ValueError, OSError) as error:
         print(json.dumps({"error": str(error)}, ensure_ascii=False), file=sys.stderr)

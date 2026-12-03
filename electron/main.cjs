@@ -8,7 +8,9 @@ app.commandLine.appendSwitch('lang', 'zh-CN');
 
 let backend;
 let window;
-let importing = false;
+let busy = false;
+let sharedBundle = null;
+
 const root = path.resolve(__dirname, '..');
 const page = pathToFileURL(path.join(__dirname, 'index.html')).href;
 const operations = new Set(['stats', 'list', 'search', 'get', 'read']);
@@ -37,8 +39,8 @@ async function initialize() {
   });
   ipcMain.handle('import', async event => {
     validateSender(event);
-    if (importing) throw new Error('已有文献导入任务正在进行。');
-    importing = true;
+    if (busy) throw new Error('已有操作正在进行。');
+    busy = true;
     let imported = 0;
     const errors = [];
     try {
@@ -52,7 +54,7 @@ async function initialize() {
         } catch (error) { errors.push({ name: path.basename(file), error: error.message }); }
       }
       return { imported, errors };
-    } finally { importing = false; }
+    } finally { busy = false; }
   });
   ipcMain.handle('export', async (event, identifiers) => {
     validateSender(event);
@@ -61,6 +63,52 @@ async function initialize() {
     if (target.canceled) return false;
     await fs.writeFile(target.filePath, text, 'utf8');
     return true;
+  });
+  ipcMain.handle('share-export', async (event, identifiers) => {
+    validateSender(event);
+    if (busy) throw new Error('已有操作正在进行。');
+    if (!Array.isArray(identifiers) || !identifiers.length || identifiers.some(identifier => typeof identifier !== 'string')) {
+      throw new Error('请选择要导出的文献。');
+    }
+    busy = true;
+    try {
+      const date = new Date().toISOString().slice(0, 10);
+      const target = await dialog.showSaveDialog(window, {
+        title: '导出共享包',
+        defaultPath: `papermaster-share-${date}.papermaster`,
+        filters: [{ name: 'PaperMaster 共享包', extensions: ['papermaster'] }],
+      });
+      if (target.canceled) return null;
+      return await backend.request('export_bundle', { identifiers, output: target.filePath });
+    } finally { busy = false; }
+  });
+  ipcMain.handle('share-inspect', async event => {
+    validateSender(event);
+    if (busy) throw new Error('已有操作正在进行。');
+    busy = true;
+    sharedBundle = null;
+    try {
+      const selected = await dialog.showOpenDialog(window, {
+        title: '导入共享包',
+        properties: ['openFile'],
+        filters: [{ name: 'PaperMaster 共享包', extensions: ['papermaster'] }],
+      });
+      if (selected.canceled) return null;
+      const report = await backend.request('inspect_bundle', { path: selected.filePaths[0] });
+      sharedBundle = selected.filePaths[0];
+      return report;
+    } finally { busy = false; }
+  });
+  ipcMain.handle('share-import', async (event, resolutions) => {
+    validateSender(event);
+    if (busy) throw new Error('已有操作正在进行。');
+    if (!sharedBundle) throw new Error('请先选择共享包。');
+    busy = true;
+    try {
+      const result = await backend.request('import_bundle', { path: sharedBundle, resolutions: resolutions || {} });
+      sharedBundle = null;
+      return result;
+    } finally { busy = false; }
   });
   ipcMain.handle('reveal', async (event, identifier) => {
     validateSender(event);
@@ -83,13 +131,19 @@ async function initialize() {
   window.webContents.on('will-navigate', (event, url) => { if (url !== page) event.preventDefault(); });
   window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   window.on('close', event => {
-    if (importing) {
+    if (busy) {
       event.preventDefault();
-      dialog.showMessageBox(window, { type: 'info', message: '请等待当前文献导入完成后再关闭应用。', buttons: ['知道了'] });
+      dialog.showMessageBox(window, { type: 'info', message: '请等待当前操作完成后再关闭应用。', buttons: ['知道了'] });
     }
   });
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { label: '文件', submenu: [{ label: '导入文献…', accelerator: 'CmdOrCtrl+O', click: () => window.webContents.send('shortcut', 'import') }, { type: 'separator' }, { role: 'quit', label: '退出' }] },
+    { label: '文件', submenu: [
+      { label: '导入文献…', accelerator: 'CmdOrCtrl+O', click: () => window.webContents.send('shortcut', 'import') },
+      { label: '导入共享包…', accelerator: 'CmdOrCtrl+Shift+O', click: () => window.webContents.send('shortcut', 'share') },
+      { label: '导出共享包…', accelerator: 'CmdOrCtrl+Shift+E', click: () => window.webContents.send('shortcut', 'export-share') },
+      { type: 'separator' },
+      { role: 'quit', label: '退出' },
+    ] },
     { label: '编辑', submenu: [{ role: 'undo', label: '撤销' }, { role: 'redo', label: '重做' }, { type: 'separator' }, { role: 'cut', label: '剪切' }, { role: 'copy', label: '复制' }, { role: 'paste', label: '粘贴' }, { role: 'selectAll', label: '全选' }] },
     { label: '视图', submenu: [{ label: '刷新数据库', accelerator: 'F5', click: () => window.webContents.send('shortcut', 'refresh') }, { role: 'togglefullscreen', label: '全屏' }, { role: 'toggleDevTools', label: '开发者工具' }] },
   ]));
@@ -100,6 +154,6 @@ if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => { if (window) { if (window.isMinimized()) window.restore(); window.show(); window.focus(); } });
   app.whenReady().then(initialize).catch(error => { dialog.showErrorBox('PaperMaster', `应用启动失败：${error.message}`); app.quit(); });
-  app.on('before-quit', event => { if (importing) event.preventDefault(); else backend?.close(); });
+  app.on('before-quit', event => { if (busy) event.preventDefault(); else backend?.close(); });
   app.on('window-all-closed', () => app.quit());
 }

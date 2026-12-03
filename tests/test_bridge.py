@@ -78,6 +78,32 @@ class BridgeIntegrationTests(unittest.TestCase):
     def test_end_of_input_exits_without_protocol_output(self):
         self.assertEqual(self.run_connection([]), [])
 
+    def test_share_bundle_operations(self):
+        import pymupdf
+
+        from papermaster.library import file_sha256
+
+        papers = self.library_path / "papers"
+        papers.mkdir(exist_ok=True)
+        path = papers / "shareable.pdf"
+        with pymupdf.open() as document:
+            document.new_page().insert_text((72, 72), "Shareable evidence")
+            document.save(path)
+        fingerprint = file_sha256(path)
+        self.library.add(
+            {"id": "shareable", "title": "Shareable study", "file_path": "papers/shareable.pdf"},
+            ["Shareable evidence"], file_sha256=fingerprint,
+        )
+        bundle = Path(self.temporary.name) / "share.papermaster"
+        replies = self.run_connection([
+            {"id": "export", "operation": "export_bundle", "arguments": {"identifiers": ["shareable"], "output": str(bundle)}},
+            {"id": "inspect", "operation": "inspect_bundle", "arguments": {"path": str(bundle)}},
+            {"id": "import", "operation": "import_bundle", "arguments": {"path": str(bundle)}},
+        ])
+        self.assertEqual(replies[0]["result"]["documents"], 1)
+        self.assertEqual(replies[1]["result"]["counts"]["same_file"], 1)
+        self.assertEqual((replies[2]["result"]["imported"], replies[2]["result"]["skipped"]), (0, 1))
+
     @unittest.skipUnless(os.environ.get("PAPERMASTER_TEST_EXECUTABLE"), "Set PAPERMASTER_TEST_EXECUTABLE to test the packaged database executable.")
     def test_packaged_connection_runs_from_an_explicit_library_path(self):
         replies = self.run_connection([

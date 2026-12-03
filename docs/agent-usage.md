@@ -21,7 +21,8 @@ papermaster --help
 - `revision` increases with every update, analysis, trash, restore, or replacement. Read it with `show` before a write.
 - `active` documents appear in search and listing. `trashed` documents remain readable and can be restored or permanently deleted.
 - Extracted pages are physical pages. `read` returns an `evidence_id` of the form `DOCUMENT:page:NUMBER`.
-- Search covers metadata, original page text, stored analyses, or all sources. The metadata index includes translated titles, abstract translations, and stored summaries for records without a stored analysis; the analysis index covers stored-analysis content. Terminology expansion retained in the library is reported in `expanded_terms`; `--literal` disables it.
+- Each stored analysis belongs to an author. Saving with an existing author updates that author's newest local analysis; saving with a new author adds another analysis. Shared analyses retain their original author and are not overwritten by local saves.
+- Search covers metadata, original page text, stored analyses, or all sources. The metadata index includes translated titles, abstract translations, and stored summaries for records without a stored analysis; the analysis index covers all stored-analysis content. Terminology expansion retained in the library is reported in `expanded_terms`; `--literal` disables it.
 
 ## Read operations
 
@@ -30,14 +31,14 @@ papermaster stats
 papermaster search "energy tank" --scope all --limit 20 --offset 0
 papermaster list --status active --limit 100 --offset 0
 papermaster show 0029
-papermaster show 0029 --analysis
+papermaster show 0029 --analyses
 papermaster read 0029 --first 1 --last 4
 papermaster duplicates
 papermaster history 0029
 papermaster export 0029 0030 --output references.bib
 ```
 
-`search` returns `query`, `scope`, `expanded_terms`, `results`, and `next_offset`. A full-text result includes the matching physical page and a snippet. `read` returns at most 20 consecutive pages. Check `low_text` before relying on a page with little extracted text.
+`search` returns `query`, `scope`, `expanded_terms`, `results`, and `next_offset`. A full-text result includes the matching physical page and a snippet. `read` returns at most 20 consecutive pages. Check `low_text` before relying on a page with little extracted text. `stats` reports active and trashed document counts, page count, analyzed document count, and total stored analyses.
 
 ## Write operations
 
@@ -66,7 +67,7 @@ Store an analysis:
 papermaster analysis 0029 --file analysis.json --revision 8
 ```
 
-`analysis.json` must contain a non-empty `author` and `summary`. Use `sections` and `details` for structured claims and `evidence` for physical-page support:
+`analysis.json` must contain a non-empty `author` and `summary`. Use a stable author name that identifies the person or agent producing the interpretation. Saving with the same author updates that author's newest local analysis and records the previous content in history; saving with a different author adds another analysis. `papermaster show ID --analyses` returns every analysis with its author, origin, timestamps, and source fingerprint. Legacy analyses may have an empty author. Use `sections` and `details` for structured claims and `evidence` for physical-page support:
 
 ```json
 {
@@ -83,6 +84,55 @@ papermaster analysis 0029 --file analysis.json --revision 8
 ```
 
 `sections` and `details` are arrays of objects; both are optional. Evidence entries use physical page numbers and verbatim quotes. Stored analysis is an authored interpretation; `pages` holds the original text.
+
+## Share bundles
+
+Export selected documents as one portable file:
+
+```powershell
+papermaster export-bundle 0029 0030 --output "C:\Team\shared-literature.papermaster"
+```
+
+A share bundle contains the PDF, the bibliographic record, sanitized metadata, extracted page text, and all stored analyses with page evidence. Local identifiers, local file paths, note paths, analysis paths, image paths, and organization fields are removed. Scientific provenance such as source URLs, metadata evidence, Digital Object Identifier (DOI) verification, abstract translations, optical character recognition fields, and text corrections is retained.
+
+Inspect a received bundle before importing:
+
+```powershell
+papermaster import-bundle "C:\Team\shared-literature.papermaster" --dry-run
+```
+
+The dry-run report lists new documents, same-file matches, different-file same-paper matches, possible duplicates, analysis additions, same-author analysis conflicts, bibliographic differences, bibliographic fields that will be filled, and allowed resolutions. It does not change the library.
+
+Import without resolutions to add new documents and leave every duplicate untouched:
+
+```powershell
+papermaster import-bundle "C:\Team\shared-literature.papermaster"
+```
+
+Choose resolutions in a JSON file that maps bundle keys from the dry-run report to one of `keep-local`, `keep-shared`, or `keep-both`:
+
+```json
+{
+  "<bundle-key>": "keep-both"
+}
+```
+
+```powershell
+papermaster import-bundle "C:\Team\shared-literature.papermaster" --resolutions resolutions.json
+```
+
+`--dry-run` and `--resolutions` are mutually exclusive. Unknown bundle keys and unknown resolution values are rejected.
+
+| Situation | Resolution | Result |
+|---|---|---|
+| Same PDF | `keep-local` | Add shared analyses whose author is absent locally; keep local content for same-author conflicts; fill empty bibliographic fields. |
+| Same PDF | `keep-shared` | Add missing authors; replace the newest same-author analysis with shared content and record the previous content in history; fill empty bibliographic fields. |
+| Same PDF | `keep-both` | Add all non-identical shared analyses, including same-author records; keep local analyses; fill empty bibliographic fields. |
+| Different PDF or possible duplicate | `keep-local` | Skip the shared document untouched. |
+| Different PDF or possible duplicate | `keep-both` | Import the shared document as a separate active record with its PDF, pages, and analyses. |
+| Different PDF or possible duplicate | `keep-shared` | Invalid: page evidence may not align with the local PDF. |
+
+An incoming analysis is skipped when the same author and canonical content already exist locally. Bibliographic merging fills only empty top-level fields among `title`, `authors`, `year`, `doi`, `venue`, `abstract`, and `version_type`; non-empty local values are retained and reported as differences. The imported metadata object remains a provenance snapshot and is not deep-merged. Shared analyses are never attached to a different PDF file. Default re-import is idempotent.
 
 ## Recoverable and permanent removal
 
@@ -126,4 +176,6 @@ Commands print JSON to standard output, except `export` without `--output`, whic
 2. `papermaster show ID` to obtain the revision and bibliographic context.
 3. `papermaster read ID --first N --last M` to inspect physical pages.
 4. `papermaster analysis ID --file analysis.json --revision REV` when the user asks to store an analysis.
-5. `papermaster show ID` to verify the new revision.
+5. `papermaster show ID --analyses` to verify the new revision and all analyses.
+6. `papermaster export-bundle IDS --output PATH` when the user asks to share selected papers.
+7. `papermaster import-bundle PATH --dry-run`, present the conflicts to the user, then `papermaster import-bundle PATH --resolutions FILE` with the chosen resolutions.

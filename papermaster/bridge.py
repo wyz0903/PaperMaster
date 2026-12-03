@@ -8,7 +8,8 @@ from .library import Library
 
 OPERATIONS = {
     "stats", "list", "search", "get", "read", "import_pdf", "update", "save_analysis",
-    "duplicates", "trash", "restore", "history", "export_bibtex", "replace_document", "delete_documents", "empty_trash",
+    "duplicates", "trash", "restore", "history", "export_bibtex", "export_bundle", "replace_document",
+    "delete_documents", "empty_trash", "inspect_bundle", "import_bundle",
 }
 
 

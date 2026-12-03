@@ -22,6 +22,8 @@
       </dl>
       <div class="rail-actions">
         <button id="import" class="button primary" type="button">导入 PDF</button>
+        <button id="share" class="button" type="button">导入共享包</button>
+        <button id="export-share" class="button" type="button" title="勾选文献后导出共享包">导出共享包</button>
         <button id="refresh" class="button" type="button" title="刷新数据库（F5）">刷新</button>
       </div>
       <footer class="library-location">
@@ -57,10 +59,22 @@
         <span id="result-count">正在读取…</span>
       </div>
 
+      <div id="selection-bar" class="selection-bar" hidden>
+        <span id="selection-count" class="selection-count"></span>
+        <span class="selection-hint">共享包包含 PDF、书目、原文页和全部分析记录。</span>
+        <div class="selection-actions">
+          <button id="clear-selection" class="button quiet" type="button">清除选择</button>
+          <button id="export-selection" class="button primary" type="button">导出共享包</button>
+        </div>
+      </div>
+
       <div class="table-container">
         <table aria-label="文献列表">
-          <colgroup><col class="id-column"><col><col class="year-column"></colgroup>
-          <thead><tr><th scope="col">编号</th><th scope="col">文献</th><th scope="col">年份</th></tr></thead>
+          <colgroup><col class="select-column"><col class="id-column"><col><col class="year-column"></colgroup>
+          <thead><tr>
+            <th scope="col" class="select-column"><input id="select-visible" class="select-box" type="checkbox" aria-label="选择本页文献" title="选择本页文献"></th>
+            <th scope="col">编号</th><th scope="col">文献</th><th scope="col">年份</th>
+          </tr></thead>
           <tbody id="documents"></tbody>
         </table>
         <div id="empty" class="empty" hidden>
@@ -94,7 +108,7 @@
           <div class="reader-actions">
             <button id="open-pdf" class="button primary" type="button">打开 PDF</button>
             <button id="reveal" class="button" type="button">在文件夹中显示</button>
-            <button id="export" class="button quiet" type="button">导出引用</button>
+            <button id="export" class="button quiet" type="button" title="导出 BibTeX 参考文献">导出引用</button>
           </div>
         </header>
 
@@ -126,6 +140,19 @@
       </div>
     </aside>
   </div>
+
+  <dialog id="share-dialog" class="share-dialog" aria-labelledby="share-title" aria-describedby="share-description">
+    <header class="share-header">
+      <h2 id="share-title">导入共享包</h2>
+      <p id="share-description" class="share-description">共享包包含 PDF、书目、原文页和全部分析记录。导入时保留本地非空书目字段，只补充空缺字段。</p>
+    </header>
+    <div id="share-report" class="share-body"></div>
+    <footer class="share-footer">
+      <span id="share-message" class="share-message" role="status" aria-live="polite"></span>
+      <button id="share-cancel" class="button" type="button">取消</button>
+      <button id="share-confirm" class="button primary" type="button">导入</button>
+    </footer>
+  </dialog>
 
   <footer class="statusbar">
     <span id="status" role="status" aria-live="polite">正在连接本地数据库…</span>

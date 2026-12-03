@@ -40,7 +40,7 @@ class ManagementTests(unittest.TestCase):
         self.assertEqual(self.library.history(old), [])
         self.assertEqual(self.library.search("obsolete")["results"], [])
         with self.library.connect() as db:
-            for table in ("pages", "metadata_fts", "page_fts", "analysis_fts"):
+            for table in ("pages", "metadata_fts", "page_fts", "analysis_fts", "analyses"):
                 self.assertEqual(db.execute(f"SELECT count(*) FROM {table} WHERE document_id=?", (old,)).fetchone()[0], 0)
         self.assertGreater(int(self.document("next")[0]), int(current))
 
@@ -88,8 +88,8 @@ class ManagementTests(unittest.TestCase):
             self.library.replace_document(first, second, 1)
         self.library.replace_document(first, second, 2)
         self.assertEqual(self.library.read(first), before)
-        self.assertEqual(self.library.get(first)["analysis"]["summary"], "First version only")
-        self.assertEqual(self.library.get(second)["analysis"], {})
+        self.assertEqual(self.library.get(first)["analyses"][0]["content"]["summary"], "First version only")
+        self.assertEqual(self.library.get(second)["analyses"], [])
         self.library.replace_document(second, third, 1)
         self.assertEqual(self.library.get(first)["canonical_id"], third)
         self.library.trash(third, "Removed")

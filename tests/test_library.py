@@ -24,10 +24,29 @@ class LibraryBehaviorTests(unittest.TestCase):
         self.assertEqual(self.library.get("paper")["title"], "Corrected title")
 
     def test_replacing_analysis_preserves_historical_evidence(self):
-        original = {"summary": "Original interpretation", "sections": [{"evidence": [{"page": 1, "quote": "Source"}]}]}
-        self.library.add({"id": "paper", "title": "Study"}, ["Source"], original)
-        self.library.save_analysis("paper", {"author": "Research agent", "summary": "New interpretation"}, 1)
+        self.library.add({"id": "paper", "title": "Study"}, ["Source"])
+        original = {"author": "Research agent", "summary": "Original interpretation", "sections": [{"evidence": [{"page": 1, "quote": "Source"}]}]}
+        self.library.save_analysis("paper", original, 1)
+        self.library.save_analysis("paper", {"author": "Research agent", "summary": "New interpretation"}, 2)
         self.assertEqual(self.library.history("paper")[0]["detail"]["previous_analysis"], original)
+
+    def test_multiple_authors_coexist_and_same_author_updates(self):
+        self.library.add({"id": "paper", "title": "Study"}, ["Source"])
+        alice = {"author": "Alice", "summary": "Alice view", "sections": [{"heading": "Method", "text": "Alice marker"}]}
+        bob = {"author": "Bob", "summary": "Bob view", "sections": [{"heading": "Method", "text": "Bob marker"}]}
+        self.library.save_analysis("paper", alice, 1)
+        self.library.save_analysis("paper", bob, 2)
+        self.library.save_analysis("paper", {"author": "Alice", "summary": "Alice revised"}, 3)
+        record = self.library.get("paper")
+        self.assertEqual(record["analysis_count"], 2)
+        analyses = {item["author"]: item["content"] for item in record["analyses"]}
+        self.assertEqual(analyses["Alice"]["summary"], "Alice revised")
+        self.assertEqual(analyses["Bob"]["summary"], "Bob view")
+        self.assertEqual(self.library.history("paper")[0]["detail"]["previous_analysis"], alice)
+        self.assertEqual(self.library.search("Alice marker", scope="analysis")["results"], [])
+        self.assertEqual(self.library.search("Bob marker", scope="analysis")["results"][0]["id"], "paper")
+        self.assertEqual(self.library.search("Alice revised", scope="analysis")["results"][0]["analysis_author"], "Alice")
+        self.assertEqual((self.library.stats()["analyzed_documents"], self.library.stats()["analyses"]), (1, 2))
 
     def test_related_preprint_identifier_is_not_publisher_identifier(self):
         self.library.add({"id": "paper", "title": "Published study", "doi": "10.48550/arXiv.1234.56789",
