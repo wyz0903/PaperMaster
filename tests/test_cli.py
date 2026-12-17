@@ -97,6 +97,63 @@ class CliTests(unittest.TestCase):
         result = self.run_cli("empty-trash", "--confirm-permanent")
         self.assertEqual(json.loads(result.stdout)["deleted"], 0)
 
+    def test_partial_batch_continues_after_bad_files(self):
+        good = self.create_pdf("valid.pdf", "Valid article")
+        broken = self.workspace / "broken.pdf"
+        broken.write_bytes(b"%PDF-incomplete")
+        empty = self.workspace / "empty.pdf"
+        empty.touch()
+        mixed = json.loads(self.run_cli("import", str(broken), str(good), str(empty), expected=3).stdout)
+        self.assertEqual((mixed["imported"], len(mixed["errors"])), (1, 2))
+        failed = json.loads(self.run_cli("import", str(empty), str(broken), expected=1).stdout)
+        self.assertEqual(len(failed["errors"]), 2)
+        self.assertEqual([path.name for path in (self.root / "papers").iterdir()], ["0001.pdf"])
+
+    def test_import_recognizes_moved_files_and_changed_content(self):
+        source = self.create_pdf("article.pdf", "First version")
+        first = json.loads(self.run_cli("import", str(source)).stdout)
+        other = self.workspace / "other.pdf"
+        other.write_bytes(source.read_bytes())
+        moved = json.loads(self.run_cli("import", str(other)).stdout)
+        self.assertEqual((moved["id"], moved["created"]), (first["id"], False))
+        self.create_pdf("article.pdf", "Second version")
+        second = json.loads(self.run_cli("import", str(source)).stdout)
+        self.assertEqual(second["previous_id"], first["id"])
+        self.assertNotEqual(second["id"], first["id"])
+        self.assertIn("First version", self.run_cli("read", first["id"]).stdout)
+        self.assertIn("Second version", self.run_cli("read", second["id"]).stdout)
+        self.run_cli("trash", first["id"], "--reason", "Older version")
+        self.assertEqual(json.loads(self.run_cli("import", str(other)).stdout)["status"], "trashed")
+
+    def test_selective_retrieval_and_partial_batch(self):
+        first = self.create_pdf("first.pdf", "Shared term")
+        second = self.create_pdf("second.pdf", "Shared term twice")
+        self.run_cli("import", str(first), str(second))
+        result = json.loads(self.run_cli("list", "--ids-only", "--without-analysis", "--recent", "7").stdout)
+        self.assertEqual(result, {"total": 2, "results": ["0002", "0001"], "next_offset": None})
+        hits = json.loads(self.run_cli("search", "Shared", "--fields", "revision,page", "--limit", "1").stdout)
+        self.assertEqual(hits["total"], 2)
+        self.assertEqual(hits["next_offset"], 1)
+        self.assertEqual(set(hits["results"][0]), {"id", "revision", "page"})
+        single = json.loads(self.run_cli("show", "0001", "--fields", "year").stdout)
+        self.assertEqual(single, {"id": "0001", "year": None})
+        response = self.run_cli("show", "0002", "bad", "0001", "--fields", "revision", "--analyses", expected=3)
+        batch = json.loads(response.stdout)
+        self.assertEqual(batch["results"], [{"id": key, "revision": 1, "analyses": []} for key in ("0002", "0001")])
+        self.assertEqual(batch["errors"][0]["id"], "bad")
+        self.run_cli("show", "bad", "unknown", expected=1)
+        self.run_cli("list", "--ids-only", "--fields", "title", expected=2)
+        self.run_cli("search", "Shared", "--recent", "0", expected=1)
+
+    def test_ranked_field_search_links_to_the_original_page(self):
+        source = self.create_pdf("study.pdf", "Control policy")
+        metadata = self.write_json("title.json", {"title": "Control policy"})
+        self.run_cli("import", str(source), "--metadata", str(metadata))
+        result = self.run_cli("search", "control policy", "--field", "title", "--phrase",
+                              "--rank", "evidence", "--fields", "match_source,page,evidence_id")
+        self.assertEqual(json.loads(result.stdout)["results"], [
+            {"id": "0001", "match_source": "fulltext", "page": 1, "evidence_id": "0001:page:1"}])
+
     def test_read_rejects_more_than_twenty_pages(self):
         source = self.create_pdf("long.pdf", "Page one")
         identifier = json.loads(self.run_cli("import", str(source)).stdout)["id"]
@@ -155,7 +212,7 @@ class CliTests(unittest.TestCase):
         item = report["documents"][0]
         self.assertEqual(item["status"], "same_file")
         self.assertEqual(item["analysis_conflicts"][0]["author"], "Alice")
-        resolutions = self.write_json("resolutions.json", {item["key"]: "keep-shared"})
+        resolutions = self.write_json("resolutions.json", {item["key"]: {**item["existing"], "resolution": "keep-shared"}})
         result = json.loads(self.run_cli(
             "import-bundle", str(bundle), "--resolutions", str(resolutions), root=destination).stdout)
         self.assertEqual((result["merged"], result["errors"]), (1, 0))

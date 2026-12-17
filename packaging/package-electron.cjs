@@ -18,7 +18,7 @@ async function main() {
     electronVersion: source.devDependencies.electron,
     electronZipDir: existsSync(path.join(root, '.build', `electron-v${source.devDependencies.electron}-win32-x64.zip`)) ? path.join(root, '.build') : undefined,
     out: path.join(root, 'dist', source.version), overwrite: true, asar: true,
-    extraResource: [path.join(root, 'build', 'backend', 'papermaster-agent')],
+    extraResource: [path.join(root, 'build', 'backend', 'papermaster-agent'), path.join(root, 'dist', 'papermaster.skill')],
     appVersion: source.version,
     win32metadata: { ProductName: 'PaperMaster', FileDescription: 'PaperMaster literature database' },
   });

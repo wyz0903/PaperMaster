@@ -14,6 +14,68 @@ class LibraryBehaviorTests(unittest.TestCase):
         self.workspace = Path(self.temporary.name)
         self.library = Library(self.workspace / "managed")
 
+    def test_verify_sources_requires_matching_pages_and_preserves_revisions(self):
+        import pymupdf
+        source = self.workspace / "original.pdf"
+        with pymupdf.open() as document:
+            document.new_page().insert_text((72, 72), "Original evidence")
+            document.save(source)
+        identifier = self.library.import_pdf(source)["id"]
+        self.library.save_analysis(identifier, {"author": "Alice", "summary": "Study"}, 1)
+        record = self.library.get(identifier)
+        with self.library.connect() as db:
+            db.execute("UPDATE documents SET file_sha256=''")
+            db.execute("UPDATE analyses SET source_fingerprint=''")
+        managed = Path(record["file_path"])
+        with pymupdf.open() as document:
+            document.new_page().insert_text((72, 72), "Different evidence")
+            document.save(managed)
+        self.assertEqual(self.library.verify_sources()["errors"][0]["id"], identifier)
+        self.assertEqual(self.library.get(identifier)["analyses"][0]["source_fingerprint"], "")
+        managed.write_bytes(source.read_bytes())
+        self.assertEqual(self.library.verify_sources(), {"verified": 1, "analyses": 1, "errors": []})
+        self.assertEqual(self.library.get(identifier), record)
+        self.assertEqual(self.library.verify_sources()["verified"], 0)
+
+    def test_evidence_uses_the_current_document_and_physical_pages(self):
+        self.library.add({"id": "0001", "title": "Study"}, ["Evidence"])
+        for reference in ({"page": 2}, {"page": 1, "evidence_id": "0002:page:1"}):
+            content = {"author": "Alice", "summary": "Analysis", "details": [{"evidence": [reference]}]}
+            with self.assertRaises(ValueError):
+                self.library.save_analysis("0001", content, 1)
+        self.assertEqual(self.library.get("0001")["revision"], 1)
+
+    def test_search_builds_excerpts_only_for_returned_rows(self):
+        from unittest.mock import patch
+        from papermaster.library import matching_snippet
+        for number in range(12):
+            self.library.add({"title": f"Study {number}"}, ["Study on page one"])
+        full = self.library.search("Study")
+        with patch("papermaster.library.matching_snippet", wraps=matching_snippet) as snippet:
+            page = self.library.search("Study", limit=3, offset=7)
+        self.assertEqual(page["results"], full["results"][7:10])
+        self.assertEqual(page["next_offset"], 10)
+        self.assertEqual(snippet.call_count, 3)
+
+    def test_current_library_can_open_during_a_write(self):
+        with self.library.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            reader = Library(self.library.root)
+            self.assertEqual(reader.stats()["active_documents"], 0)
+
+    def test_concurrent_imports_keep_one_managed_copy(self):
+        from concurrent.futures import ThreadPoolExecutor
+        import pymupdf
+        source = self.workspace / "paper.pdf"
+        with pymupdf.open() as document:
+            document.new_page().insert_text((72, 72), "Concurrent import")
+            document.save(source)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(self.library.import_pdf, [source, source]))
+        self.assertEqual(sum(item["created"] for item in results), 1)
+        self.assertEqual(results[0]["id"], results[1]["id"])
+        self.assertEqual(len(list((self.library.root / "papers").iterdir())), 1)
+
     def test_stale_editor_cannot_replace_newer_metadata(self):
         self.library.add({"id": "paper", "title": "Original title"})
         first_editor = self.library.get("paper")
@@ -115,7 +177,7 @@ class LibraryBehaviorTests(unittest.TestCase):
     def test_search_without_searchable_tokens_returns_empty_result(self):
         self.library.add({"id": "paper", "title": "Study"}, ["Evidence"])
         result = self.library.search("???", scope="all")
-        self.assertEqual(result, {"query": "???", "scope": "all", "expanded_terms": [], "results": [], "next_offset": None})
+        self.assertEqual(result, {"query": "???", "scope": "all", "expanded_terms": [], "total": 0, "results": [], "next_offset": None})
 
     def test_analysis_search_indexes_content_without_json_keys(self):
         self.library.add({"id": "paper", "title": "Study"}, ["Evidence"])

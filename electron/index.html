@@ -24,6 +24,7 @@
         <button id="import" class="button primary" type="button">导入 PDF</button>
         <button id="share" class="button" type="button">导入共享包</button>
         <button id="export-all" class="button" type="button" title="导出全部活跃文献的共享包">导出全部</button>
+        <button id="agent-skill" class="button" type="button">Agent 技能</button>
         <button id="refresh" class="button" type="button" title="刷新数据库（F5）">刷新</button>
       </div>
       <footer class="library-location">
@@ -46,8 +47,33 @@
             <button type="button" data-scope="fulltext" aria-pressed="false">原文</button>
             <button type="button" data-scope="analysis" aria-pressed="false">分析</button>
           </div>
-          <label class="literal"><input id="literal" type="checkbox">精确检索</label>
+          <select id="query-mode" aria-label="匹配方式">
+            <option value="expanded">术语扩展</option>
+            <option value="literal">按词匹配</option>
+            <option value="phrase">连续短语</option>
+          </select>
+          <label class="literal"><input id="prefer-evidence" type="checkbox">原文优先</label>
           <span id="search-note"></span>
+        </div>
+        <div class="catalog-filters">
+          <select id="search-field" aria-label="限定书目字段">
+            <option value="">不限字段</option>
+            <option value="title">题名</option>
+            <option value="authors">作者</option>
+            <option value="doi">数字对象标识符</option>
+            <option value="venue">出版载体</option>
+            <option value="abstract">摘要</option>
+          </select>
+          <label>入库时间
+            <select id="recent">
+              <option value="">不限</option>
+              <option value="1">近 24 小时</option>
+              <option value="7">近 7 天</option>
+              <option value="30">近 30 天</option>
+              <option value="90">近 90 天</option>
+            </select>
+          </label>
+          <label class="literal"><input id="without-analysis" type="checkbox">仅待分析</label>
         </div>
       </header>
 
@@ -83,7 +109,7 @@
         <div id="empty" class="empty" hidden>
           <h3>没有匹配的文献</h3>
           <p>调整检索词或检索范围后重试。</p>
-          <button id="clear-search" class="button" type="button">清除检索</button>
+          <button id="clear-search" class="button" type="button">清除检索与筛选</button>
         </div>
       </div>
 
@@ -157,9 +183,55 @@
     </footer>
   </dialog>
 
+  <dialog id="skill-dialog" class="share-dialog skill-dialog" aria-labelledby="skill-title" aria-describedby="skill-description">
+    <header class="share-header">
+      <h2 id="skill-title">Agent 技能</h2>
+      <p id="skill-description" class="share-description">让 Codex 或 Claude Code 在文献调研、查找相关工作和核对引用时使用本机文献库。</p>
+    </header>
+    <div class="share-body">
+      <dl class="skill-paths">
+        <div><dt>技能包</dt><dd id="skill-package"></dd></div>
+        <div><dt>可执行文件</dt><dd id="skill-executable"></dd></div>
+      </dl>
+      <p class="skill-note">将下面的说明复制给智能体。你可以让智能体在调研时同时检索学术网站和本机文献库。</p>
+      <pre id="skill-instructions" class="skill-instructions"></pre>
+    </div>
+    <footer class="share-footer">
+      <span id="skill-message" class="share-message" role="status" aria-live="polite"></span>
+      <button id="skill-cancel" class="button" type="button">关闭</button>
+      <button id="skill-copy" class="button primary" type="button">复制安装说明</button>
+    </footer>
+  </dialog>
+
+  <dialog id="update-dialog" class="share-dialog update-dialog" aria-labelledby="update-title" aria-describedby="update-description">
+    <header class="share-header">
+      <h2 id="update-title">检查更新</h2>
+      <p id="update-description" class="share-description"></p>
+    </header>
+    <div class="share-body">
+      <dl class="skill-paths">
+        <div><dt>当前版本</dt><dd id="update-current"></dd></div>
+        <div><dt>最新版本</dt><dd id="update-latest"></dd></div>
+        <div id="update-published-row" hidden><dt>发布时间</dt><dd id="update-published"></dd></div>
+        <div id="update-package-row" hidden><dt>更新包</dt><dd id="update-package"></dd></div>
+      </dl>
+      <p id="update-notes-label" class="skill-note" hidden>更新说明</p>
+      <pre id="update-notes" class="skill-instructions" hidden></pre>
+    </div>
+    <footer class="share-footer">
+      <span id="update-message" class="share-message" role="status" aria-live="polite"></span>
+      <button id="update-close" class="button" type="button">关闭</button>
+      <button id="update-open" class="button" type="button">打开发布页</button>
+      <button id="update-download" class="button primary" type="button" hidden>下载更新包</button>
+    </footer>
+  </dialog>
+
   <footer class="statusbar">
     <span id="status" role="status" aria-live="polite">正在连接本地数据库…</span>
-    <span class="status-hint">F5 刷新</span>
+    <div class="statusbar-right">
+      <button id="update-badge" class="update-badge" type="button" hidden></button>
+      <span class="status-hint">F5 刷新</span>
+    </div>
   </footer>
 </body>
 </html>

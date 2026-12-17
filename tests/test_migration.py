@@ -33,7 +33,7 @@ class MigrationTests(unittest.TestCase):
     def create_old_library(self):
         self.root.mkdir()
         metadata = {"sha256": "a" * 64, "summary": "Metadata summary"}
-        legacy = {"summary": "Legacy marker", "sections": [{"heading": "Method", "text": "Legacy section"}], "pdf_sha256": "b" * 64}
+        legacy = {"details": {"key_results": [{"pages": [1], "claim": "Finding"}]}, "summary": "Legacy marker", "sections": [{"heading": "Method", "text": "Legacy section"}], "pdf_sha256": "b" * 64}
         authored = {"author": "Alice", "summary": "Alice marker", "sections": [{"heading": "Method", "text": "Alice section"}]}
         with sqlite3.connect(self.root / "library.sqlite3") as db:
             db.executescript(OLD_SCHEMA)
@@ -76,7 +76,7 @@ class MigrationTests(unittest.TestCase):
             self.assertIn("file_sha256", columns)
             self.assertEqual(db.execute("SELECT file_sha256 FROM documents WHERE id='0001'").fetchone()[0], "a" * 64)
             self.assertEqual(db.execute("SELECT file_sha256 FROM documents WHERE id='0002'").fetchone()[0], "")
-            self.assertEqual(db.execute("SELECT value FROM settings WHERE key='schema_version'").fetchone()[0], "2")
+            self.assertEqual(db.execute("SELECT value FROM settings WHERE key='schema_version'").fetchone()[0], "3")
             self.assertEqual(db.execute("SELECT count(*) FROM analysis_fts").fetchone()[0], 2)
             self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
 

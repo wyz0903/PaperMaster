@@ -1,8 +1,10 @@
-const { app, BrowserWindow, dialog, ipcMain, Menu, shell } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, shell } = require('electron');
+const { existsSync } = require('node:fs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { Backend } = require('./backend.cjs');
+const { DEFAULT_REPOSITORY, checkForUpdates, downloadAndVerifyAsset, isAllowedGitHubUrl } = require('./updates.cjs');
 
 app.commandLine.appendSwitch('lang', 'zh-CN');
 
@@ -10,6 +12,24 @@ let backend;
 let window;
 let busy = false;
 let sharedBundle = null;
+let latestUpdate = null;
+let startupUpdateTimer = null;
+
+function serializeUpdate(info) {
+  return {
+    repo: info.repo,
+    currentVersion: info.currentVersion,
+    latestVersion: info.latestVersion,
+    updateAvailable: info.updateAvailable,
+    releaseUrl: info.releaseUrl,
+    publishedAt: info.publishedAt,
+    notesExcerpt: info.notesExcerpt,
+    hasPackage: Boolean(info.packageAsset),
+    packageName: info.packageAsset?.name || '',
+    packageSize: info.packageAsset?.size || 0,
+    hasChecksum: Boolean(info.checksumAsset),
+  };
+}
 
 const root = path.resolve(__dirname, '..');
 const page = pathToFileURL(path.join(__dirname, 'index.html')).href;
@@ -17,6 +37,36 @@ const operations = new Set(['stats', 'list', 'search', 'get', 'read']);
 
 function agentExecutable() {
   return path.join(process.resourcesPath, 'papermaster-agent', 'papermaster-agent.exe');
+}
+
+function agentSkillInfo() {
+  const skillPackage = app.isPackaged
+    ? path.join(process.resourcesPath, 'papermaster.skill')
+    : path.join(root, 'dist', 'papermaster.skill');
+  const executable = app.isPackaged
+    ? agentExecutable()
+    : path.join(root, '.venv', 'Scripts', 'papermaster.exe');
+  const quote = value => "'" + value.replaceAll("'", "''") + "'";
+  const instructions = [
+    '为当前客户端安装或更新 PaperMaster。已有安装时沿用原目录，每个客户端保留一份。',
+    '以下 PowerShell 命令用于 Codex。Claude Code 请将 .agents 改为 .claude。',
+    "$skills = Join-Path $HOME '.agents\\skills'  # Codex",
+    '',
+    'New-Item -ItemType Directory -Force -Path $skills | Out-Null',
+    'tar.exe -xf ' + quote(skillPackage) + ' -C $skills',
+    '$env:PAPERMASTER_EXE = ' + quote(executable),
+    "[Environment]::SetEnvironmentVariable('PAPERMASTER_EXE', $env:PAPERMASTER_EXE, 'User')",
+    '& $env:PAPERMASTER_EXE --version',
+    '& $env:PAPERMASTER_EXE stats',
+    '',
+    '核对版本和文献库目录。若已有 papermaster 命令，确认它指向上述程序。',
+    '',
+    '如用户希望调研时同时检索学术网站和本机文献库，在 Codex 的 ~/.codex/AGENTS.md 或 Claude Code 的 ~/.claude/CLAUDE.md 中添加或更新以下 PaperMaster 规则，保留其他指令。',
+    'Respect source restrictions. For literature reviews, related work, novelty checks, and finding research evidence or citations, use the papermaster skill for local evidence and independently search scholarly sources online. Start online for new papers.',
+    '',
+    '重新启动客户端，在新会话中用“变阻抗控制最近有哪些研究进展？”检查智能体是否检索了学术网站和本机文献库。',
+  ].join('\n');
+  return { skillPackage, executable, instructions, available: existsSync(skillPackage) };
 }
 
 function validateSender(event) {
@@ -42,18 +92,22 @@ async function initialize() {
     if (busy) throw new Error('已有操作正在进行。');
     busy = true;
     let imported = 0;
+    const reused = [];
+    const versions = [];
     const errors = [];
     try {
       const selected = await dialog.showOpenDialog(window, { title: '导入文献', properties: ['openFile', 'multiSelections'], filters: [{ name: 'PDF 文献', extensions: ['pdf'] }] });
-      if (selected.canceled) return { imported: 0, errors: [] };
+      if (selected.canceled) return null;
       for (const [index, file] of selected.filePaths.entries()) {
         window.webContents.send('import-progress', { current: index + 1, total: selected.filePaths.length, name: path.basename(file) });
         try {
           const result = await backend.request('import_pdf', { path: file });
           if (result.created) imported++;
+          else reused.push({ id: result.id, status: result.status });
+          if (result.previous_id) versions.push({ id: result.id, previous: result.previous_id });
         } catch (error) { errors.push({ name: path.basename(file), error: error.message }); }
       }
-      return { imported, errors };
+      return { imported, reused, versions, errors };
     } finally { busy = false; }
   });
   ipcMain.handle('export', async (event, identifiers) => {
@@ -110,6 +164,17 @@ async function initialize() {
       return result;
     } finally { busy = false; }
   });
+  ipcMain.handle('agent-skill', event => {
+    validateSender(event);
+    return agentSkillInfo();
+  });
+  ipcMain.handle('copy-skill', event => {
+    validateSender(event);
+    const info = agentSkillInfo();
+    if (!info.available) throw new Error('技能包尚未生成。');
+    clipboard.writeText(info.instructions);
+    return true;
+  });
   ipcMain.handle('reveal', async (event, identifier) => {
     validateSender(event);
     const record = await backend.request('get', { identifier, include_analysis: false });
@@ -123,6 +188,53 @@ async function initialize() {
     const error = await shell.openPath(record.file_path);
     if (error) throw new Error(`无法打开 PDF：${error}`);
   });
+  ipcMain.handle('check-update', async event => {
+    validateSender(event);
+    const info = await checkForUpdates({
+      currentVersion: app.getVersion(),
+      repo: DEFAULT_REPOSITORY,
+      timeoutMs: 8000,
+      fetchImpl: net.fetch.bind(net),
+    });
+    latestUpdate = info;
+    return serializeUpdate(info);
+  });
+  ipcMain.handle('download-update', async event => {
+    validateSender(event);
+    if (busy) throw new Error('已有操作正在进行。');
+    if (!latestUpdate?.packageAsset) throw new Error('当前发布没有可下载的更新包。');
+    busy = true;
+    let lastReport = 0;
+    try {
+      const result = await downloadAndVerifyAsset({
+        packageAsset: latestUpdate.packageAsset,
+        checksumAsset: latestUpdate.checksumAsset,
+        downloadsDir: app.getPath('downloads'),
+        currentVersion: app.getVersion(),
+        fetchImpl: net.fetch.bind(net),
+        onProgress: progress => {
+          const now = Date.now();
+          if (now - lastReport >= 100 || (progress.total > 0 && progress.received >= progress.total)) {
+            lastReport = now;
+            if (window && !window.isDestroyed()) {
+              window.webContents.send('update-download-progress', progress);
+            }
+          }
+        },
+      });
+      shell.showItemInFolder(result.filePath);
+      return { filePath: result.filePath, fileName: result.fileName, verified: result.verified };
+    } finally {
+      busy = false;
+    }
+  });
+  ipcMain.handle('open-release', async event => {
+    validateSender(event);
+    const url = latestUpdate?.releaseUrl || `https://github.com/${DEFAULT_REPOSITORY}/releases`;
+    if (!isAllowedGitHubUrl(url)) throw new Error('无效的发布页地址。');
+    await shell.openExternal(url);
+    return true;
+  });
 
   window = new BrowserWindow({ title: 'PaperMaster 文献索引', width: 1480, height: 920, minWidth: 1100, minHeight: 720,
     backgroundColor: '#e6e8e1', show: true,
@@ -130,11 +242,15 @@ async function initialize() {
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event, url) => { if (url !== page) event.preventDefault(); });
   window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  let closing = false;
   window.on('close', event => {
     if (busy) {
       event.preventDefault();
       dialog.showMessageBox(window, { type: 'info', message: '请等待当前操作完成后再关闭应用。', buttons: ['知道了'] });
+      return;
     }
+    closing = true;
+    clearTimeout(startupUpdateTimer);
   });
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: '文件', submenu: [
@@ -147,8 +263,35 @@ async function initialize() {
     ] },
     { label: '编辑', submenu: [{ role: 'undo', label: '撤销' }, { role: 'redo', label: '重做' }, { type: 'separator' }, { role: 'cut', label: '剪切' }, { role: 'copy', label: '复制' }, { role: 'paste', label: '粘贴' }, { role: 'selectAll', label: '全选' }] },
     { label: '视图', submenu: [{ label: '刷新数据库', accelerator: 'F5', click: () => window.webContents.send('shortcut', 'refresh') }, { role: 'togglefullscreen', label: '全屏' }, { role: 'toggleDevTools', label: '开发者工具' }] },
+    { label: '帮助', submenu: [
+      { label: 'Agent 技能…', click: () => window.webContents.send('shortcut', 'agent-skill') },
+      { type: 'separator' },
+      { label: '检查更新…', click: () => window.webContents.send('shortcut', 'check-update') },
+    ] },
   ]));
-  await window.loadFile(path.join(__dirname, 'index.html'));
+  try {
+    await window.loadFile(path.join(__dirname, 'index.html'));
+  } catch (error) {
+    if (!closing) throw error;
+    return;
+  }
+  startupUpdateTimer = setTimeout(async () => {
+    if (closing || !window || window.isDestroyed()) return;
+    try {
+      const info = await checkForUpdates({
+        currentVersion: app.getVersion(),
+        repo: DEFAULT_REPOSITORY,
+        timeoutMs: 8000,
+        fetchImpl: net.fetch.bind(net),
+      });
+      if (!closing && window && !window.isDestroyed() && info.updateAvailable) {
+        latestUpdate = info;
+        window.webContents.send('update-available', serializeUpdate(info));
+      }
+    } catch {
+      // Ignore silent startup update check failures when offline or rate-limited.
+    }
+  }, 5000);
 }
 
 if (!app.requestSingleInstanceLock()) app.quit();

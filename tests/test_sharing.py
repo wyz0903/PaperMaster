@@ -146,6 +146,79 @@ class ShareImportTests(unittest.TestCase):
         self.destination.save_analysis(identifier, {"author": "Alice", "summary": "Local interpretation"}, 1)
         return bundle, identifier, fingerprint
 
+    def test_changed_pdf_blocks_export_and_merge(self):
+        bundle, identifier, _ = self.prepare_same_file()
+        item = self.destination.inspect_bundle(bundle)["documents"][0]
+        choice = {item["key"]: {**item["existing"], "resolution": "keep-shared"}}
+        path = Path(self.destination.get(identifier)["file_path"])
+        path.write_bytes(b"changed")
+        output = self.workspace / "existing.papermaster"
+        output.write_bytes(b"previous")
+        with self.assertRaisesRegex(ValueError, "original PDF"):
+            self.destination.export_bundle([identifier], output)
+        self.assertEqual(output.read_bytes(), b"previous")
+        self.assertEqual(self.destination.import_bundle(bundle, choice)["errors"], 1)
+        self.assertEqual(self.destination.get(identifier)["revision"], 2)
+        with self.assertRaisesRegex(ValueError, "original PDF"):
+            self.destination.save_analysis(identifier, {"author": "A", "summary": "Changed"}, 2)
+
+    def test_analysis_source_mismatch_blocks_export(self):
+        self.prepare_same_file()
+        with self.source.connect() as db:
+            db.execute("UPDATE analyses SET source_fingerprint=?", ("a" * 64,))
+        with self.assertRaisesRegex(ValueError, "Analysis source"):
+            self.export_source()
+
+    def test_preview_expires_after_another_writer_changes_the_record(self):
+        bundle, identifier, _ = self.prepare_same_file()
+        item = self.destination.inspect_bundle(bundle)["documents"][0]
+        writer = Library(self.destination.root)
+        writer.save_analysis(identifier, {"author": "Alice", "summary": "Later result"}, 2)
+        choice = {item["key"]: {**item["existing"], "resolution": "keep-shared"}}
+        result = self.destination.import_bundle(bundle, choice)
+        self.assertIn("revision_conflict", result["results"][0]["error"])
+        self.assertEqual(writer.get(identifier)["analyses"][0]["content"]["summary"], "Later result")
+        writer.trash(identifier, "Withdrawn")
+        self.assertEqual(self.destination.import_bundle(bundle, choice)["errors"], 1)
+        self.assertEqual(writer.stats()["active_documents"], 0)
+
+    def test_portable_references_preserve_quotes_and_rebind_on_import_and_merge(self):
+        analysis = {"author": "A", "summary": "Observation",
+                    "generator": {"editorial_review": {"changes": "weeks/results.json"}},
+                    "details": [{"detail_id": "0001-D01", "evidence": [
+                        {"page": 1, "evidence_id": "0001:page:1", "quote": "0001-D01 in text"}]}]}
+        path, key = self.create_document(self.source, "0001", "Observation", "0001-D01 in text", analyses=[analysis])
+        metadata = self.source.get("0001")["metadata"] | {
+            "abstract_source": {"path": "literature/old.pdf", "pages": [1]},
+            "metadata_evidence": "page 1; provenance: weeks/source.json",
+            "ocr": {"file_path": r"C:\private\text.json"}, "private": "local",
+            "source_urls": ["https://example.org/source", "file:///C:/private/file"]}
+        self.source.update("0001", {"metadata": metadata}, 1)
+        bundle = self.export_source()
+        with zipfile.ZipFile(bundle) as archive:
+            data = json.loads(archive.read(f"documents/{key}.json"))
+        self.assertEqual(data["metadata"]["abstract_source"], {"pages": [1]})
+        self.assertEqual(data["metadata"]["metadata_evidence"], "page 1")
+        self.assertEqual(data["metadata"]["source_urls"], ["https://example.org/source"])
+        self.assertNotIn("private", json.dumps(data))
+        self.assertNotIn("weeks/", json.dumps(data))
+        self.assertEqual(data["analyses"][0]["content"]["details"][0]["detail_id"], "D01")
+        for name in ("new", "merge"):
+            receiver = Library(self.workspace / name)
+            receiver.add({"id": "0001", "title": "Unrelated"})
+            if name == "merge":
+                receiver.import_pdf(path)
+            preview = receiver.inspect_bundle(bundle)["documents"][0]
+            choices = {key: {**preview["existing"], "resolution": "keep-both"}} if preview["existing"] else {}
+            self.assertEqual(receiver.import_bundle(bundle, choices)["errors"], 0)
+            detail = receiver.get("0002")["analyses"][0]["content"]["details"][0]
+            self.assertEqual(detail["detail_id"], "0002-D01")
+            self.assertEqual(detail["evidence"][0]["evidence_id"], "0002:page:1")
+            self.assertEqual(detail["evidence"][0]["quote"], "0001-D01 in text")
+            again = receiver.inspect_bundle(bundle)["documents"][0]
+            self.assertEqual(again["analysis_conflicts"], [])
+            self.assertEqual(receiver.import_bundle(bundle, {key: {**again["existing"], "resolution": "keep-both"}})["skipped"], 1)
+
     def test_new_document_import_and_idempotent_reimport(self):
         path, fingerprint = self.create_document(
             self.source, "0001", "Shared study", "Original evidence",
@@ -189,7 +262,7 @@ class ShareImportTests(unittest.TestCase):
         for field in ("authors", "venue", "abstract", "version_type"):
             self.assertIn(field, item["metadata_filled"])
         self.assertEqual(item["metadata_differences"]["title"], {"local": "Local study", "shared": "Shared study"})
-        result = self.destination.import_bundle(bundle, {item["key"]: "keep-local"})
+        result = self.destination.import_bundle(bundle, {item["key"]: {**item["existing"], "resolution": "keep-local"}})
         self.assertEqual((result["merged"], result["errors"]), (1, 0))
         merged = result["results"][0]
         self.assertEqual((merged["analyses_added"], merged["analyses_replaced"]), (0, 0))
@@ -202,14 +275,15 @@ class ShareImportTests(unittest.TestCase):
         self.assertEqual(record["venue"], "Research Journal")
         self.assertEqual(record["abstract"], "Shared abstract")
         self.assertEqual(record["title"], "Local study")
-        again = self.destination.import_bundle(bundle, {item["key"]: "keep-local"})
+        item = self.destination.inspect_bundle(bundle)["documents"][0]
+        again = self.destination.import_bundle(bundle, {item["key"]: {**item["existing"], "resolution": "keep-local"}})
         self.assertEqual(again["skipped"], 1)
         self.assertEqual(self.destination.get(identifier)["revision"], 3)
 
     def test_same_file_keep_shared_replaces_same_author_and_records_history(self):
         bundle, identifier, fingerprint = self.prepare_same_file()
         item = self.destination.inspect_bundle(bundle)["documents"][0]
-        result = self.destination.import_bundle(bundle, {item["key"]: "keep-shared"})
+        result = self.destination.import_bundle(bundle, {item["key"]: {**item["existing"], "resolution": "keep-shared"}})
         self.assertEqual((result["merged"], result["errors"]), (1, 0))
         merged = result["results"][0]
         self.assertEqual((merged["analyses_added"], merged["analyses_replaced"]), (0, 1))
@@ -222,13 +296,14 @@ class ShareImportTests(unittest.TestCase):
         self.assertEqual(history[0]["action"], "share-import")
         self.assertEqual(history[0]["detail"]["analyses_replaced"], 1)
         self.assertEqual(history[0]["detail"]["previous_analyses"][0]["previous_content"]["summary"], "Local interpretation")
-        again = self.destination.import_bundle(bundle, {item["key"]: "keep-shared"})
+        item = self.destination.inspect_bundle(bundle)["documents"][0]
+        again = self.destination.import_bundle(bundle, {item["key"]: {**item["existing"], "resolution": "keep-shared"}})
         self.assertEqual(again["skipped"], 1)
 
     def test_same_file_keep_both_adds_a_second_interpretation(self):
         bundle, identifier, _ = self.prepare_same_file()
         item = self.destination.inspect_bundle(bundle)["documents"][0]
-        result = self.destination.import_bundle(bundle, {item["key"]: "keep-both"})
+        result = self.destination.import_bundle(bundle, {item["key"]: {**item["existing"], "resolution": "keep-both"}})
         self.assertEqual((result["merged"], result["errors"]), (1, 0))
         merged = result["results"][0]
         self.assertEqual((merged["analyses_added"], merged["analyses_replaced"]), (1, 0))
@@ -240,7 +315,8 @@ class ShareImportTests(unittest.TestCase):
             ["Local interpretation", "Shared interpretation"],
         )
         self.assertEqual(sorted(analysis["origin"] for analysis in record["analyses"]), ["local", "shared"])
-        again = self.destination.import_bundle(bundle, {item["key"]: "keep-both"})
+        item = self.destination.inspect_bundle(bundle)["documents"][0]
+        again = self.destination.import_bundle(bundle, {item["key"]: {**item["existing"], "resolution": "keep-both"}})
         self.assertEqual(again["skipped"], 1)
 
     def test_different_file_same_doi_requires_a_separate_record(self):
@@ -262,14 +338,14 @@ class ShareImportTests(unittest.TestCase):
         self.assertEqual(item["metadata_filled"], {})
         unchanged = self.destination.import_bundle(bundle)
         self.assertEqual(unchanged["skipped"], 1)
-        local = self.destination.import_bundle(bundle, {item["key"]: "keep-local"})
+        local = self.destination.import_bundle(bundle, {item["key"]: {**item["existing"], "resolution": "keep-local"}})
         self.assertEqual(local["skipped"], 1)
         self.assertEqual(self.destination.stats()["active_documents"], 1)
-        invalid = self.destination.import_bundle(bundle, {item["key"]: "keep-shared"})
+        invalid = self.destination.import_bundle(bundle, {item["key"]: {**item["existing"], "resolution": "keep-shared"}})
         self.assertEqual(invalid["errors"], 1)
         self.assertIn("different PDF version", invalid["results"][0]["error"])
         self.assertEqual(self.destination.stats()["active_documents"], 1)
-        imported = self.destination.import_bundle(bundle, {item["key"]: "keep-both"})
+        imported = self.destination.import_bundle(bundle, {item["key"]: {**item["existing"], "resolution": "keep-both"}})
         self.assertEqual((imported["imported"], imported["errors"]), (1, 0))
         self.assertEqual(self.destination.stats()["active_documents"], 2)
         identifier = imported["results"][0]["id"]
@@ -290,7 +366,7 @@ class ShareImportTests(unittest.TestCase):
         self.assertEqual(item["allowed_resolutions"], ["keep-local", "keep-both"])
         self.assertIn("year", item["metadata_differences"])
         self.assertIn("doi", item["metadata_differences"])
-        imported = self.destination.import_bundle(bundle, {item["key"]: "keep-both"})
+        imported = self.destination.import_bundle(bundle, {item["key"]: {**item["existing"], "resolution": "keep-both"}})
         self.assertEqual(imported["imported"], 1)
         self.assertEqual(self.destination.stats()["active_documents"], 2)
 

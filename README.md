@@ -1,6 +1,30 @@
 # PaperMaster
 
-A local literature database with an agent-facing command-line interface and a desktop reading interface. It imports local PDF files, extracts physical-page text, stores evidence-backed analyses from multiple authors, and supports search, citation export, library management, and portable team share bundles. The desktop interface supports search, bibliographic inspection, all stored analyses, page evidence, PDF opening, import, citation export, multi-document selection, share-bundle export, and a conflict dialog for share-bundle import; destructive management remains a command-line operation. Subject classification, tagging, project collections, and PDF annotation are outside the application.
+PaperMaster stores papers, physical pages, and authored analyses in one local library. Research agents use the command line across projects. The Simplified Chinese Electron application supports search, evidence inspection, import, citations, and sharing.
+
+## Release 0.9.2
+
+Published on GitHub at [wyz0903/PaperMaster](https://github.com/wyz0903/PaperMaster) under the MIT License. Research agents can query GitHub Releases on demand with `papermaster check-update` or `papermaster doctor --check-update` while keeping default library commands offline. The desktop application adds **帮助 → 检查更新…** and a silent startup update check, with direct archive download, Secure Hash Algorithm 256 (SHA-256) verification against `SHA256SUMS.txt`, and Explorer reveal.
+
+The bundled skill covers research requests such as identifying prior work, checking novelty, and finding evidence for citations. The desktop installation guide includes a prompt to test automatic selection.
+
+## Literature discovery
+
+The current skill asks the agent to search scholarly sources online alongside the local library. The agent supplies online search. PaperMaster provides local evidence and identifies papers already in the library. Explicit source restrictions take precedence. See [skill selection checks](tests/skill-routing.md).
+
+## Search and recovery
+
+Find consecutive terms, restrict the query to a bibliographic field, or prefer matching physical pages. The desktop catalog and the command line use the same search options. Existing libraries retain schema 3.
+
+```powershell
+papermaster search "action chunking" --phrase --field title --rank evidence --fields title,page,evidence_id
+papermaster doctor
+papermaster backup --output D:\Snapshots\PaperMaster-20261213
+papermaster restore-backup D:\Snapshots\PaperMaster-20261213 --destination D:\RestoredLibrary
+papermaster --library D:\RestoredLibrary doctor
+```
+
+Choose new or empty directories for snapshots and restores. A snapshot contains the database and managed papers, including trash. Keep it private. Review [the search evaluation](docs/search-evaluation-0.9.0.md) for query-level results.
 
 ## Documentation map
 
@@ -8,35 +32,28 @@ A local literature database with an agent-facing command-line interface and a de
 - `docs/agent-usage.md`: canonical command reference for research agents.
 - `skill/SKILL.md` and `skill/agents/openai.yaml`: agent skill entry point and Codex metadata.
 - `AGENTS.md`: repository working rules.
-
-The command-line interface is the single agent-facing interface. The desktop application provides a viewing-first interface for search, reading, and PDF opening; management operations remain in the command-line interface.
+- [Development plan](docs/roadmap.md) lists the scope and acceptance criteria for upcoming releases.
 
 ## Run
 
-Open `dist/0.6.0/PaperMaster-win32-x64/PaperMaster.exe`. Keep the entire distribution folder together. It includes Electron and a packaged Python database executable; install the full folder and run the application.
+Extract the entire distribution and run `dist/0.9.2/PaperMaster-win32-x64/PaperMaster.exe`. The Help menu provides the bundled agent skill, installation commands for Codex and Claude Code, and in-app update checking.
 
 ## Library
 
 The independent library defaults to `%USERPROFILE%\PaperMasterLibrary` on Windows (or `~/PaperMasterLibrary` on other systems). Supply `--library DIRECTORY` or the `PAPERMASTER_LIBRARY` environment variable to use another library. The same library is accessible from any research project.
 
-The SQLite database is authoritative for bibliographic fields, original page text, stored analyses, and change history. Original PDF files are stored separately in `papers/` and are immutable after import. For a complete backup, close the desktop application and all agent connections, then copy the entire library directory.
+The SQLite database is authoritative for bibliographic fields, original page text, stored analyses, and change history. Original PDF files are stored separately in `papers/` and are immutable after import. Use the backup command for a consistent database snapshot and managed file copies.
 
 The library was created by the 2026-11-02 migration and continues to receive imports and analyses. Run `papermaster stats` for current totals; dated migration measurements and decisions are in the reports listed in `docs/application-design.md`.
 
 ## Agent connection
 
-The command-line executable is:
+The packaged agent executable is `dist/0.9.2/PaperMaster-win32-x64/resources/papermaster-agent/papermaster-agent.exe`. Set `PAPERMASTER_EXE` to its full path or provide a `papermaster` command on the search path. See [the command reference](docs/agent-usage.md) for use from PowerShell.
 
-```text
-dist/0.6.0/PaperMaster-win32-x64/resources/papermaster-agent/papermaster-agent.exe
-```
-
-Create a `papermaster` wrapper on `PATH` that invokes the shipped `papermaster-agent.exe`; `docs/agent-usage.md` documents the wrapper, the `PAPERMASTER_EXE` fallback, every command, and the share-bundle conflict resolutions. The distribution can be installed at any location. Research agents call the command-line interface directly. `export-bundle` writes one portable `.papermaster` file containing selected PDFs, bibliographic records, page text, and analyses; `import-bundle` inspects a received file before applying chosen resolutions.
-
-`packaging/build_skill.py` bundles `skill/SKILL.md`, `skill/agents/openai.yaml`, and `docs/agent-usage.md` (as `references/agent-usage.md`) into `dist/papermaster.skill`. To install the skill for Claude Code or Codex, pass that client's skills directory with `--target`; the clients use the same commands.
+`packaging/build_skill.py` bundles `skill/SKILL.md`, `skill/agents/openai.yaml`, and `docs/agent-usage.md` (as `references/agent-usage.md`) into `dist/papermaster.skill`. Use one target per client. Update an existing installation in place. For new installations, the example below installs both clients.
 
 ```powershell
-.\.venv\Scripts\python.exe packaging\build_skill.py --target "$env:USERPROFILE\.claude\skills\papermaster" --target "$env:USERPROFILE\.codex\skills\papermaster"
+.\.venv\Scripts\python.exe packaging\build_skill.py --target "$env:USERPROFILE\.claude\skills\papermaster" --target "$env:USERPROFILE\.agents\skills\papermaster"
 ```
 
 ## Development
@@ -48,7 +65,7 @@ npm.cmd ci
 node node_modules\electron\install.js
 npm.cmd start
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
-node --test tests\backend.test.cjs
+node --test tests\backend.test.cjs tests\updates.test.cjs
 .\build.ps1
 ```
 

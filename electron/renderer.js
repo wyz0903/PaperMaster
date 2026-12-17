@@ -2,6 +2,8 @@ const api = window.papermaster;
 const $ = id => document.getElementById(id);
 const state = { offset: 0, next: null, selected: null, load: 0, sequence: 0, scope: 'all', checked: new Set() };
 let shareBusy = false;
+let updateBusy = false;
+let cachedUpdate = null;
 const pageSize = 100;
 const versionNames = { published: '正式出版版', accepted: '录用稿', preprint: '预印本', unknown: '未确认' };
 let searchTimer;
@@ -11,6 +13,11 @@ function formatNumber(value) {
 }
 
 function localizeError(error) {
+  if (error.message.includes('revision_conflict')) return '本地记录已更新，请重新预览共享包。';
+  if (error.message.includes('Restore the original PDF')) return '托管文件已变更或丢失，请恢复对应的原始文件。';
+  if (error.message.includes('verify-sources')) return '请运行 papermaster verify-sources 核对原文。';
+  if (error.message.includes('Cannot read PDF')) return '文件无法读取，请检查文件或更换副本。';
+  if (error.message.includes('unlocked PDF')) return '请导入已解除密码保护的文件。';
   if (error.message.includes('Unknown document:')) return '没有找到这篇文献。';
   if (/connection is closed|process exited/.test(error.message)) return '数据库连接已断开，请重新启动应用。';
   return `操作未完成：${error.message}`;
@@ -124,40 +131,43 @@ async function exportSelection() {
   }
 }
 
-async function listAllActiveIdentifiers() {
+function catalogOptions() {
+  const query = $('query').value.trim();
+  const options = {
+    recent: Number($('recent').value) || null,
+    without_analysis: $('without-analysis').checked,
+  };
+  if (query) Object.assign(options, {
+    query, scope: state.scope, field: $('search-field').value || null,
+    literal: $('query-mode').value === 'literal', phrase: $('query-mode').value === 'phrase',
+    rank: $('prefer-evidence').checked ? 'evidence' : 'default',
+  });
+  return options;
+}
+
+async function listIdentifiers(options) {
   const identifiers = [];
   let offset = 0;
-  while (true) {
-    const response = await api.database('list', { status: 'active', limit: 2000, offset });
-    identifiers.push(...response.results.map(record => record.id));
-    if (response.next_offset === null) break;
+  const limit = options.query ? 200 : 2000;
+  do {
+    const response = await api.database(options.query ? 'search' : 'list', { ...options, limit, offset, ids_only: true });
+    identifiers.push(...response.results);
     offset = response.next_offset;
-  }
+  } while (offset !== null);
   return identifiers;
 }
 
 async function selectAllResults() {
-  const query = $('query').value.trim();
-  const scope = state.scope;
-  const literal = $('literal').checked;
-  const limit = query ? 200 : 2000;
-  const identifiers = [];
-  let offset = 0;
+  const options = catalogOptions();
   $('select-all').disabled = true;
   status('正在读取当前视图的全部文献…');
+  let identifiers;
   try {
-    while (true) {
-      const response = query
-        ? await api.database('search', { query, scope, limit, offset, literal })
-        : await api.database('list', { status: 'active', limit, offset });
-      identifiers.push(...response.results.map(record => record.id));
-      if (response.next_offset === null) break;
-      offset = response.next_offset;
-    }
+    identifiers = await listIdentifiers(options);
   } finally {
-    $('select-all').disabled = document.querySelectorAll('#documents .select-box').length === 0;
+    $('select-all').disabled = visibleBoxes().length === 0;
   }
-  if (query !== $('query').value.trim() || scope !== state.scope) {
+  if (JSON.stringify(options) !== JSON.stringify(catalogOptions())) {
     status('检索条件已变化，请重新选择。');
     return;
   }
@@ -177,7 +187,7 @@ async function selectAllResults() {
 
 async function exportAll() {
   status('正在读取全部文献…');
-  const identifiers = await listAllActiveIdentifiers();
+  const identifiers = await listIdentifiers({});
   if (!identifiers.length) {
     status('文献库中没有可导出的文献。');
     return;
@@ -255,6 +265,8 @@ function shareDocument(item) {
   const select = document.createElement('select');
   select.className = 'share-resolution';
   select.dataset.key = item.key;
+  select.dataset.id = item.existing.id;
+  select.dataset.revision = item.existing.revision;
   select.setAttribute('aria-label', `处理《${item.title}》`);
   const options = item.status === 'same_file'
     ? [['', '不导入'], ['keep-local', '合并（冲突保留本地）'], ['keep-shared', '合并（冲突采用共享）'], ['keep-both', '合并（冲突双方保留）']]
@@ -319,7 +331,10 @@ async function openShareDialog() {
 async function importShared() {
   const resolutions = {};
   for (const select of document.querySelectorAll('#share-report select.share-resolution')) {
-    if (select.value) resolutions[select.dataset.key] = select.value;
+    if (select.value) {
+      const { key, id, revision } = select.dataset;
+      resolutions[key] = { id, revision: Number(revision), resolution: select.value };
+    }
   }
   const controls = [...document.querySelectorAll('#share-report select, #share-cancel, #share-confirm')];
   shareBusy = true;
@@ -344,17 +359,139 @@ async function importShared() {
   if (result.merged) parts.push(`合并 ${formatNumber(result.merged)} 篇`);
   if (result.skipped) parts.push(`跳过 ${formatNumber(result.skipped)} 篇`);
   if (result.errors) parts.push(`${formatNumber(result.errors)} 篇未完成`);
+  for (const item of result.results.filter(item => item.status === 'error')) {
+    parts.push(localizeError(new Error(item.error)));
+  }
   status(parts.length ? `共享包处理完成：${parts.join('，')}。` : '共享包没有需要导入的内容。', result.errors > 0);
+}
+
+async function openSkillDialog() {
+  const info = await api.agentSkill();
+  $('skill-package').textContent = info.skillPackage;
+  $('skill-executable').textContent = info.executable;
+  $('skill-instructions').textContent = info.instructions;
+  $('skill-message').textContent = info.available ? '' : '技能包尚未生成，请先运行 packaging/build_skill.py。';
+  $('skill-message').classList.toggle('error', !info.available);
+  $('skill-copy').disabled = !info.available;
+  const dialog = $('skill-dialog');
+  if (dialog.open) dialog.close();
+  dialog.showModal();
+}
+
+async function copySkillInstructions() {
+  await api.copySkillInstructions();
+  $('skill-message').textContent = '安装说明已复制。';
+  $('skill-message').classList.remove('error');
+}
+
+function cleanIpcMessage(error) {
+  return String(error?.message || error || '').replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/, '');
+}
+
+function formatBytes(bytes) {
+  const value = Number(bytes || 0);
+  if (!value) return '';
+  if (value >= 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+  if (value >= 1024) return `${(value / 1024).toFixed(1)} KB`;
+  return `${value} B`;
+}
+
+function showUpdateBadge(info) {
+  const badge = $('update-badge');
+  if (info?.updateAvailable) {
+    badge.textContent = `发现新版本 v${info.latestVersion}`;
+    badge.title = '点击查看更新说明并下载';
+    badge.hidden = false;
+  } else {
+    badge.hidden = true;
+  }
+}
+
+function showUpdateDialog(info) {
+  cachedUpdate = info;
+  showUpdateBadge(info);
+  const available = Boolean(info.updateAvailable);
+  $('update-title').textContent = available ? '发现新版本' : '已是最新版本';
+  $('update-description').textContent = available
+    ? `检测到 PaperMaster v${info.latestVersion}。下载更新包后将在文件夹中显示，解压即可替换使用。`
+    : `当前运行的 PaperMaster v${info.currentVersion} 已是最新版本。`;
+  $('update-current').textContent = `v${info.currentVersion}`;
+  $('update-latest').textContent = `v${info.latestVersion}`;
+
+  const published = analysisDate(info.publishedAt);
+  $('update-published-row').hidden = !published;
+  $('update-published').textContent = published;
+
+  const packageLabel = info.packageName
+    ? `${info.packageName}${info.packageSize ? `（${formatBytes(info.packageSize)}）` : ''}`
+    : '';
+  $('update-package-row').hidden = !available || !packageLabel;
+  $('update-package').textContent = packageLabel;
+
+  const hasNotes = Boolean(info.notesExcerpt);
+  $('update-notes-label').hidden = !hasNotes;
+  $('update-notes').hidden = !hasNotes;
+  $('update-notes').textContent = info.notesExcerpt || '';
+
+  $('update-download').hidden = !available || !info.hasPackage;
+  $('update-download').disabled = false;
+  $('update-open').hidden = !info.releaseUrl;
+  $('update-open').disabled = false;
+  $('update-close').disabled = false;
+  $('update-message').textContent = '';
+  $('update-message').classList.remove('error');
+
+  const dialog = $('update-dialog');
+  if (dialog.open) dialog.close();
+  dialog.showModal();
+}
+
+async function checkUpdateManual() {
+  status('正在检查更新…');
+  try {
+    const info = await api.checkUpdate();
+    showUpdateDialog(info);
+    status(info.updateAvailable ? `发现新版本 v${info.latestVersion}。` : `当前已是最新版本 v${info.currentVersion}。`);
+  } catch (error) {
+    status(cleanIpcMessage(error), true);
+  }
+}
+
+async function downloadUpdatePackage() {
+  if (updateBusy || !cachedUpdate?.hasPackage) return;
+  updateBusy = true;
+  $('update-download').disabled = true;
+  $('update-close').disabled = true;
+  $('update-message').textContent = '正在下载更新包…';
+  $('update-message').classList.remove('error');
+  try {
+    const result = await api.downloadUpdate();
+    $('update-message').textContent = result.verified
+      ? `已下载 ${result.fileName}（SHA-256 校验通过），已在文件夹中显示。`
+      : `已下载 ${result.fileName}，已在文件夹中显示。`;
+    status(`更新包已下载：${result.fileName}`);
+  } catch (error) {
+    $('update-message').textContent = cleanIpcMessage(error);
+    $('update-message').classList.add('error');
+  } finally {
+    updateBusy = false;
+    $('update-download').disabled = false;
+    $('update-close').disabled = false;
+  }
 }
 
 async function refresh() {
   const load = ++state.load;
   const selectionAtStart = state.sequence;
-  const query = $('query').value.trim();
+  const options = catalogOptions();
+  const query = options.query;
   if (!query) state.scope = 'all';
   renderScope();
   document.querySelectorAll('[data-scope]').forEach(button => { button.disabled = !query; });
-  $('literal').disabled = !query;
+  $('prefer-evidence').disabled = !query || state.scope !== 'all';
+  $('query-mode').disabled = !query;
+  $('search-field').disabled = !query;
+  $('query-mode').querySelector('[value="expanded"]').disabled = Boolean(options.field);
   $('clear-query').hidden = !query;
   const counts = await api.database('stats');
   if (load !== state.load) return;
@@ -364,33 +501,24 @@ async function refresh() {
   $('library-path').textContent = counts.library;
   $('library-path').title = counts.library;
 
-  let response;
-  if (query) {
-    response = await api.database('search', {
-      query,
-      scope: state.scope,
-      limit: pageSize,
-      offset: state.offset,
-      literal: $('literal').checked,
-    });
-    $('view-title').textContent = '检索结果';
-    $('view-description').textContent = '按当前检索词与范围筛选文献。';
-  } else {
-    response = await api.database('list', { status: 'active', limit: pageSize, offset: state.offset });
-    $('view-title').textContent = '全部文献';
-    $('view-description').textContent = '按题名、作者、摘要与原文检索。';
-  }
+  const filtered = options.recent || options.without_analysis;
+  const fields = ['title', 'authors', 'year', 'venue'];
+  if (query) fields.push('match_source', 'page', 'analysis_author');
+  const response = await api.database(query ? 'search' : 'list', {
+    ...options, limit: pageSize, offset: state.offset, fields,
+  });
   if (load !== state.load) return;
+  $('view-title').textContent = query ? '检索结果' : filtered ? '筛选结果' : '全部文献';
+  $('view-description').textContent = query ? '按相关性排序。'
+    : options.recent ? '按入库时间从新到旧排列。' : '按文献编号排列。';
 
   state.next = response.next_offset;
   $('previous').disabled = state.offset === 0;
   $('next').disabled = state.next === null;
   $('page-label').textContent = `第 ${Math.floor(state.offset / pageSize) + 1} 页`;
-  $('result-count').textContent = response.total === undefined
-    ? `本页 ${response.results.length} 篇`
-    : `共 ${formatNumber(response.total)} 篇`;
-  $('select-all').textContent = query ? '全选结果' : '全选全部';
-  $('select-all').title = query ? '选择当前检索结果中的全部文献' : '选择文献库中的全部文献';
+  $('result-count').textContent = '共 ' + formatNumber(response.total) + ' 篇';
+  $('select-all').textContent = query || filtered ? '全选结果' : '全选全部';
+  $('select-all').title = '选择当前视图中所有页的文献';
   $('select-all').disabled = response.results.length === 0;
   $('search-note').textContent = response.expanded_terms?.length ? '已扩展检索术语' : '';
   $('search-note').title = (response.expanded_terms || []).join('、');
@@ -438,10 +566,10 @@ async function refresh() {
   }
 
   $('empty').hidden = response.results.length > 0;
-  $('empty').querySelector('p').textContent = query
-    ? '调整检索词或检索范围后重试。'
+  $('empty').querySelector('p').textContent = query || filtered
+    ? '调整检索词或筛选条件后重试。'
     : '文献库当前没有可显示的记录。';
-  $('clear-search').hidden = !query;
+  $('clear-search').hidden = !query && !filtered;
   renderSelection();
   syncVisibleSelection();
 
@@ -521,22 +649,28 @@ function renderKnowledge(analyses) {
     const items = [
       ...(Array.isArray(content.sections) ? content.sections : []),
       ...(Array.isArray(content.details) ? content.details : []),
+      ...(Array.isArray(content.details?.key_results) ? content.details.key_results : []),
     ];
     for (const item of items) {
       if (!item || typeof item !== 'object') continue;
       const section = element('article', undefined, 'analysis-item');
-      section.append(element('h3', item.heading || item.title || '分析条目'));
-      const body = item.text || item.claim;
+      section.append(element('h3', item.heading || item.title || item.finding || '分析条目'));
+      const body = item.text || item.claim || (item.finding && item.value);
       if (body) section.append(element('p', body));
       const noteFields = [
-        ['条件', item.conditions],
+        ['条件', item.conditions || item.setting],
+        ['比较', item.comparison],
+        ['样本量', item.sample_size],
         ['术语', Array.isArray(item.terms) ? item.terms.join('、') : item.terms],
         ['迁移', item.transfer],
       ];
       for (const [label, value] of noteFields) {
         if (value) section.append(element('p', `${label}：${value}`, 'analysis-note'));
       }
-      const pages = [...new Set((Array.isArray(item.evidence) ? item.evidence : []).map(source => source && source.page).filter(Boolean))];
+      const references = Array.isArray(item.evidence) ? item.evidence : [];
+      const numbers = references.flatMap(source => source?.pages ?? [source?.page]);
+      if (Array.isArray(item.pages)) numbers.push(...item.pages);
+      const pages = [...new Set(numbers.filter(number => Number.isInteger(number) && number > 0))];
       if (pages.length) {
         const links = element('div', undefined, 'evidence-links');
         for (const page of pages) {
@@ -644,14 +778,13 @@ function clearSearch() {
 
 async function importDocuments() {
   const result = await api.importDocuments();
+  if (!result) return;
   await refresh();
-  if (result.errors.length) {
-    status(result.errors.map(item => `${item.name}：${localizeError(new Error(item.error))}`).join('；'), true);
-  } else if (result.imported) {
-    status(`已导入 ${result.imported} 篇新文献。`);
-  } else {
-    status('没有导入新文献。');
-  }
+  const parts = ['新增 ' + result.imported + ' 篇'];
+  for (const item of result.reused) parts.push((item.status === 'trashed' ? '已在回收站 ' : '已入库 ') + item.id);
+  for (const item of result.versions) parts.push('同一来源的文件已更改，新编号 ' + item.id + '，原编号 ' + item.previous);
+  for (const item of result.errors) parts.push(item.name + '：' + localizeError(new Error(item.error)));
+  status(parts.join('；'), result.errors.length > 0);
 }
 
 $('import').addEventListener('click', () => run(importDocuments));
@@ -681,6 +814,22 @@ $('share-confirm').addEventListener('click', () => run(importShared));
 $('share-dialog').addEventListener('cancel', event => {
   if (shareBusy) event.preventDefault();
 });
+$('agent-skill').addEventListener('click', () => run(openSkillDialog));
+$('skill-cancel').addEventListener('click', () => $('skill-dialog').close());
+$('skill-copy').addEventListener('click', () => run(copySkillInstructions));
+$('update-badge').addEventListener('click', () => {
+  if (cachedUpdate) showUpdateDialog(cachedUpdate);
+  else run(checkUpdateManual);
+});
+$('update-close').addEventListener('click', () => $('update-dialog').close());
+$('update-dialog').addEventListener('cancel', event => {
+  if (updateBusy) event.preventDefault();
+});
+$('update-open').addEventListener('click', () => run(async () => {
+  await api.openReleasePage();
+  status('已在浏览器中打开发布页。');
+}));
+$('update-download').addEventListener('click', () => run(downloadUpdatePackage));
 $('previous').addEventListener('click', () => {
   if (state.offset === 0) return;
   state.offset = Math.max(0, state.offset - pageSize);
@@ -705,11 +854,21 @@ $('query').addEventListener('keydown', event => {
   else $('query').blur();
 });
 $('clear-query').addEventListener('click', clearSearch);
-$('clear-search').addEventListener('click', clearSearch);
-$('literal').addEventListener('change', () => {
-  state.offset = 0;
-  run(refresh);
+$('clear-search').addEventListener('click', () => {
+  $('recent').value = '';
+  $('without-analysis').checked = false;
+  $('search-field').value = '';
+  $('query-mode').value = 'expanded';
+  $('prefer-evidence').checked = false;
+  clearSearch();
 });
+for (const id of ['query-mode', 'search-field', 'prefer-evidence', 'recent', 'without-analysis']) {
+  $(id).addEventListener('change', () => {
+    if ($('search-field').value && $('query-mode').value === 'expanded') $('query-mode').value = 'literal';
+    state.offset = 0;
+    run(refresh);
+  });
+}
 document.querySelectorAll('[data-scope]').forEach(button => {
   button.addEventListener('click', () => setScope(button.dataset.scope));
 });
@@ -741,11 +900,26 @@ tabs.forEach((button, index) => {
 });
 
 api.onImportProgress(progress => status(`正在导入 ${progress.current}/${progress.total}：${progress.name}`));
+api.onUpdateAvailable(info => {
+  cachedUpdate = info;
+  showUpdateBadge(info);
+});
+api.onUpdateDownloadProgress(progress => {
+  if (!updateBusy) return;
+  if (progress.total > 0) {
+    const percent = Math.min(100, Math.round((progress.received / progress.total) * 100));
+    $('update-message').textContent = `正在下载更新包… ${percent}%（${formatBytes(progress.received)} / ${formatBytes(progress.total)}）`;
+  } else {
+    $('update-message').textContent = `正在下载更新包… ${formatBytes(progress.received)}`;
+  }
+});
 api.onShortcut(action => {
   if (action === 'import') run(importDocuments);
   else if (action === 'share') run(openShareDialog);
   else if (action === 'export-share') run(exportSelection);
   else if (action === 'export-all') run(exportAll);
+  else if (action === 'agent-skill') run(openSkillDialog);
+  else if (action === 'check-update') run(checkUpdateManual);
   else run(refresh);
 });
 document.addEventListener('keydown', event => {

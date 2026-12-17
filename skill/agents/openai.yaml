@@ -1,4 +1,4 @@
 interface:
   display_name: "PaperMaster"
-  short_description: "Search, manage, and share the local paper library"
-  default_prompt: "Use $papermaster to search my literature database, read physical pages, save evidence-backed analyses, and exchange share bundles with colleagues."
+  short_description: "Find related work and verify citations against original pages"
+  default_prompt: "Search scholarly sources online and use $papermaster to compare the findings with my library. Cite the supporting papers."

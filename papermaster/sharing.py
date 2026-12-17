@@ -10,14 +10,18 @@ import sqlite3
 import tempfile
 import zipfile
 
-from .library import doi_key, file_sha256, now, strip_organization_fields, title_key
+from .library import check_source, doi_key, file_sha256, now, open_pdf, strip_organization_fields, title_key
 
 FORMAT = "papermaster-share"
 VERSION = 1
-LOCAL_KEYS = {
-    "id", "file_path", "source_path", "note_paths", "source_paths", "analysis_path",
-    "analysis_sha256", "file_state", "image_paths", "import_provenance",
+PORTABLE_METADATA = {
+    "title", "title_en", "authors", "year", "doi", "venue", "abstract", "version_type",
+    "source_urls", "metadata_evidence", "doi_verification", "doi_source", "abstract_translations",
+    "abstract_source", "summary", "summary_source", "ocr", "text_corrections", "low_text_pages",
+    "metadata_status", "metadata_candidates", "field_audit", "page_count", "extractor", "sha256",
 }
+LOCAL_KEYS = {"id", "document_id", "path", "paths", "recovered_from", "verification_image", "import_provenance"}
+LOCAL_PATH = re.compile(r"(?i)(?:\b[a-z]:[\\/]|\\\\[\w.-]+\\[\w.-]+|file://|(?:^|\s)(?:/home/|/Users/|[.]{1,2}[\\/]|literature[\\/]|weeks[\\/]|\.build[\\/]))")
 RESOLUTIONS = {"keep-local", "keep-shared", "keep-both"}
 VERSION_TYPES = {"published", "accepted", "preprint", "unknown"}
 MANIFEST_LIMIT = 32 * 1024 * 1024
@@ -28,25 +32,43 @@ MAX_PAGES = 100000
 MAX_ANALYSES = 100000
 
 
-def _strip_local(value):
+def _portable(value, identifier="", field=""):
     if isinstance(value, dict):
-        return {key: _strip_local(item) for key, item in value.items() if key not in LOCAL_KEYS}
+        result = {}
+        for key, item in value.items():
+            if key in LOCAL_KEYS or key.endswith(("_path", "_paths")) or LOCAL_PATH.search(key):
+                continue
+            cleaned = _portable(item, identifier, key)
+            if cleaned is not None or item is None:
+                result[key] = cleaned
+        return result
     if isinstance(value, list):
-        return [_strip_local(item) for item in value]
+        return [cleaned for item in value if (cleaned := _portable(item, identifier, field)) is not None or item is None]
+    if isinstance(value, str):
+        if field == "detail_id" and re.fullmatch(r"(?:\d+-)?D\d+", value):
+            return (identifier + "-" if identifier else "") + value.split("-")[-1]
+        if field == "evidence_id" and re.fullmatch(r"(?:\d+:)?page:\d+", value):
+            return (identifier + ":" if identifier else "") + value[value.index("page:"):]
+        if field not in {"quote", "text", "claim", "summary", "abstract", "content", "author"} and LOCAL_PATH.search(value):
+            return "; ".join(part.strip() for part in value.split(";") if not LOCAL_PATH.search(part)) or None
     return value
 
 
-def sanitize_metadata(value):
-    return strip_organization_fields(_strip_local(value))
+def sanitize_metadata(value, identifier=""):
+    fields = {key: item for key, item in value.items() if key in PORTABLE_METADATA}
+    return strip_organization_fields(_portable(fields, identifier))
 
 
-def sanitize_analysis_content(value):
-    return strip_organization_fields(_strip_local(value))
+def sanitize_analysis_content(value, identifier=""):
+    return strip_organization_fields(_portable(value, identifier))
 
 
 def analysis_hash(content):
-    sanitized = sanitize_analysis_content(content)
-    canonical = json.dumps(sanitized, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return _content_hash(sanitize_analysis_content(content))
+
+
+def _content_hash(content):
+    canonical = json.dumps(content, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
@@ -62,8 +84,12 @@ def export_bundle(library, identifiers, output):
     seen = {}
     analyses_count = pages_count = 0
     with library.connect() as db:
+        db.execute("BEGIN")
         for identifier in dict.fromkeys(identifiers):
-            document = library.get(identifier)
+            row = db.execute("SELECT * FROM documents WHERE id=?", (identifier,)).fetchone()
+            if not row:
+                raise ValueError(f"Unknown document: {identifier}")
+            document = library._record(row)
             if document["status"] != "active":
                 raise ValueError(f"Only active documents can be shared: {identifier}")
             if not document["file_path"]:
@@ -73,21 +99,24 @@ def export_bundle(library, identifiers, output):
                 raise ValueError(f"The managed PDF is missing: {identifier}")
             if not path.is_relative_to((library.root / "papers").resolve()):
                 raise ValueError(f"The managed PDF is outside the paper directory: {identifier}")
-            fingerprint = file_sha256(path)
+            fingerprint = document["file_sha256"] or file_sha256(path)
             if fingerprint in seen:
                 raise ValueError(f"Selected documents share the same PDF fingerprint: {seen[fingerprint]} and {identifier}")
+            if not document["file_sha256"]:
+                raise ValueError(f"Run verify-sources for document {identifier}.")
             seen[fingerprint] = identifier
             pages = [dict(row) for row in db.execute(
                 "SELECT number,text,text_source FROM pages WHERE document_id=? ORDER BY number", (identifier,))]
             analyses = []
             for row in db.execute(
-                "SELECT author,content,created_at,updated_at FROM analyses WHERE document_id=? ORDER BY id", (identifier,)):
+                "SELECT author,content,source_fingerprint,created_at,updated_at FROM analyses WHERE document_id=? ORDER BY id", (identifier,)):
                 content = sanitize_analysis_content(json.loads(row["content"]))
+                check_source(content, row["source_fingerprint"], fingerprint)
                 analyses.append({
                     "author": row["author"],
                     "content": content,
                     "content_hash": analysis_hash(content),
-                    "source_fingerprint": fingerprint,
+                    "source_fingerprint": row["source_fingerprint"],
                     "created_at": row["created_at"],
                     "updated_at": row["updated_at"],
                 })
@@ -130,7 +159,15 @@ def export_bundle(library, identifiers, output):
             for item in documents:
                 key = item["manifest"]["key"]
                 archive.writestr(f"documents/{key}.json", json.dumps(item["file"], ensure_ascii=False, indent=2))
-                archive.write(item["path"], f"pdfs/{key}.pdf", compress_type=zipfile.ZIP_STORED)
+                member = zipfile.ZipInfo(f"pdfs/{key}.pdf")
+                member.file_size = item["path"].stat().st_size
+                digest = hashlib.sha256()
+                with item["path"].open("rb") as source, archive.open(member, "w") as target:
+                    for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                        digest.update(chunk)
+                        target.write(chunk)
+                if digest.hexdigest() != key:
+                    raise ValueError(f"Restore the original PDF for document {seen[key]}.")
         os.replace(temporary, output)
     finally:
         if temporary.exists():
@@ -161,7 +198,7 @@ def _validate_document(document, key, entry):
     for field in ("doi", "venue", "abstract"):
         if not isinstance(record.get(field, ""), str):
             raise ValueError(f"A share bundle record has an invalid {field}.")
-    if record.get("version_type", "unknown") not in VERSION_TYPES:
+    if not isinstance(record.get("version_type", "unknown"), str) or record.get("version_type", "unknown") not in VERSION_TYPES:
         raise ValueError("A share bundle record has an invalid version type.")
     if not isinstance(document.get("metadata"), dict):
         raise ValueError("A share bundle document has invalid metadata.")
@@ -182,12 +219,14 @@ def _validate_document(document, key, entry):
         content = analysis.get("content")
         if not isinstance(content, dict):
             raise ValueError("A share bundle analysis has invalid content.")
+        if content.get("author", "") != analysis.get("author", ""):
+            raise ValueError("Analysis author differs from the attribution in its content.")
         content_hash = analysis.get("content_hash")
-        if not isinstance(content_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", content_hash) or content_hash != analysis_hash(content):
+        if not isinstance(content_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", content_hash) or content_hash != _content_hash(content):
             raise ValueError("A share bundle analysis has an invalid content hash.")
         source = analysis.get("source_fingerprint", "")
-        if not isinstance(source, str) or (source and source != key):
-            raise ValueError("A share bundle analysis has an invalid source fingerprint.")
+        check_source(content, source, key)
+        analysis["content_hash"] = analysis_hash(content)
 
 
 def _load_bundle(path):
@@ -270,17 +309,12 @@ def _pdf_hash(archive, name):
 def _local_index(library):
     with library.connect() as db:
         rows = [dict(row) for row in db.execute(
-            "SELECT id,title,authors,doi,venue,abstract,version_type,year,title_key,file_sha256,file_path "
+            "SELECT id,title,authors,doi,venue,abstract,version_type,year,title_key,file_sha256,file_path,revision "
             "FROM documents WHERE status='active' ORDER BY id",
         )]
     fingerprints, dois, title_years, titles = {}, {}, {}, {}
     for row in rows:
         fingerprint = row["file_sha256"]
-        if not fingerprint and row["file_path"]:
-            path = (library.root / row["file_path"]).resolve()
-            if path.is_file():
-                fingerprint = file_sha256(path)
-        row["fingerprint"] = fingerprint
         if fingerprint and fingerprint not in fingerprints:
             fingerprints[fingerprint] = row
         doi = doi_key(row["doi"])
@@ -328,7 +362,7 @@ def _analysis_summary(content):
 def _local_analyses(library, identifier):
     with library.connect() as db:
         rows = [dict(row) for row in db.execute(
-            "SELECT id,author,content,origin,updated_at FROM analyses WHERE document_id=? ORDER BY updated_at DESC,id DESC",
+            "SELECT id,author,content,origin,source_fingerprint,updated_at FROM analyses WHERE document_id=? ORDER BY updated_at DESC,id DESC",
             (identifier,),
         )]
     for row in rows:
@@ -396,7 +430,7 @@ def _inspect_document(document, entry, status, row, local_rows):
         "title": record["title"],
         "status": status,
         "analysis_count": len(document["analyses"]),
-        "existing": {"id": row["id"], "title": row["title"]} if row else None,
+        "existing": {"id": row["id"], "title": row["title"], "revision": row["revision"]} if row else None,
         "analysis_additions": [],
         "analysis_conflicts": [],
         "metadata_filled": {},
@@ -483,22 +517,23 @@ def _merge_document(library, document, entry, existing, resolution, bundle_name)
     with library.connect() as db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute("SELECT * FROM documents WHERE id=? AND status='active'", (identifier,)).fetchone()
-        if not row:
-            raise ValueError("The local record changed; inspect the bundle again.")
-        if library._document_fingerprint(db, row) != entry["key"]:
-            raise ValueError("The local record changed; inspect the bundle again.")
+        if not row or row["revision"] != existing["revision"]:
+            raise ValueError("revision_conflict: inspect the bundle again.")
+        if library._document_fingerprint(row) != entry["key"]:
+            raise ValueError("revision_conflict: inspect the bundle again.")
         local_rows = [dict(item) for item in db.execute(
-            "SELECT id,author,content,origin,updated_at FROM analyses WHERE document_id=? ORDER BY updated_at DESC,id DESC",
+            "SELECT id,author,content,origin,source_fingerprint,updated_at FROM analyses WHERE document_id=? ORDER BY updated_at DESC,id DESC",
             (identifier,),
         )]
         for local in local_rows:
             local["content"] = json.loads(local["content"])
+            check_source(local["content"], local["source_fingerprint"], entry["key"])
             local["hash"] = analysis_hash(local["content"])
         additions = replaced = 0
         previous = []
         for analysis in document["analyses"]:
             author = _analysis_author(analysis)
-            content = sanitize_analysis_content(analysis["content"])
+            content = sanitize_analysis_content(analysis["content"], identifier)
             content_hash = analysis["content_hash"]
             same = [local for local in local_rows if local["author"] == author]
             if any(local["hash"] == content_hash for local in same):
@@ -563,30 +598,27 @@ def _import_document(library, archive, item):
                 target.write(chunk)
         if digest.hexdigest() != key:
             raise ValueError("The PDF fingerprint does not match the manifest.")
-        import pymupdf
-        try:
-            pdf = pymupdf.open(part)
-        except Exception as error:
-            raise ValueError("The share bundle PDF cannot be opened.") from error
-        with pdf:
+        with open_pdf(part) as pdf:
+            if not pdf.is_pdf or pdf.needs_pass or not pdf.page_count:
+                raise ValueError("Choose an unlocked PDF with at least one page.")
             if pdf.page_count != len(document["pages"]):
                 raise ValueError("The PDF page count does not match the page list.")
         os.replace(part, final)
         record = dict(document["record"])
         record.update({"id": identifier, "file_path": f"papers/{identifier}.pdf", "source_path": "", "file_sha256": key})
-        metadata = sanitize_metadata(document["metadata"])
+        metadata = sanitize_metadata(document["metadata"], identifier)
         metadata.update({"id": identifier, "file_path": record["file_path"], "source_path": ""})
         try:
             created = library.add(
                 record,
                 document["pages"],
-                analyses=[sanitize_analysis_content(analysis["content"]) for analysis in document["analyses"]],
+                analyses=[sanitize_analysis_content(analysis["content"], identifier) for analysis in document["analyses"]],
                 metadata=metadata,
                 file_sha256=key,
                 analysis_origin="shared",
             )
             if not created.get("created"):
-                raise ValueError("The new document identifier is already in use.")
+                raise ValueError(f"PDF already registered as {created['id']}. Inspect the bundle again.")
         except BaseException:
             if final.exists():
                 final.unlink()
@@ -615,8 +647,11 @@ def import_bundle(library, path, resolutions=None):
     unknown = set(resolutions) - keys
     if unknown:
         raise ValueError(f"Unknown share bundle keys: {', '.join(sorted(unknown))}")
-    if any(value not in RESOLUTIONS for value in resolutions.values()):
-        raise ValueError("A resolution must be keep-local, keep-shared, or keep-both.")
+    for choice in resolutions.values():
+        if (not isinstance(choice, dict) or not isinstance(choice.get("id"), str)
+                or type(choice.get("revision")) is not int or not isinstance(choice.get("resolution"), str)
+                or choice["resolution"] not in RESOLUTIONS):
+            raise ValueError("Provide id, revision and resolution from the bundle preview.")
     index = _local_index(library)
     results = []
     counts = {"imported": 0, "merged": 0, "skipped": 0, "errors": 0}
@@ -626,7 +661,10 @@ def import_bundle(library, path, resolutions=None):
             key = entry["key"]
             try:
                 status, row = _match(item["document"]["record"], key, index)
-                resolution = resolutions.get(key)
+                choice = resolutions.get(key)
+                if choice and (not row or choice["id"] != row["id"] or choice["revision"] != row["revision"]):
+                    raise ValueError("revision_conflict: inspect the bundle again.")
+                resolution = choice["resolution"] if choice else None
                 if status == "new":
                     result = _import_document(library, archive, item)
                 elif status == "same_file":

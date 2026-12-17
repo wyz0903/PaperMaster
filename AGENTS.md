@@ -65,3 +65,7 @@ When your changes create residue:
 
 - Avoid defensive code or explanation unless the error could cause major training failure, inference failure, or deletion of important files.
 - If an additional explanation is required to prevent misunderstanding or failure, the code or paper itself is unclear. Revise the original expression instead of adding a patch.
+
+## 7. Agent-facing text
+
+Review skill instructions, prompts, command help, errors, and returned text in every release. State the action, evidence, or recovery step directly. Remove invented objections, generic caveats, and repeated instructions. Preserve original quotations and report uncertainty when it affects a conclusion.

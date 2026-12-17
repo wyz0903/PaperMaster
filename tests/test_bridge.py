@@ -31,6 +31,27 @@ class BridgeIntegrationTests(unittest.TestCase):
         self.assertNotIn("Traceback", result.stderr)
         return [json.loads(line) for line in result.stdout.splitlines()]
 
+    def test_damaged_import_keeps_the_connection_open(self):
+        path = self.library_path / "broken.pdf"
+        path.write_bytes(b"%PDF-broken")
+        replies = self.run_connection([
+            {"id": "broken", "operation": "import_pdf", "arguments": {"path": str(path)}},
+            {"id": "alive", "operation": "stats"},
+        ], executable=os.environ.get("PAPERMASTER_TEST_EXECUTABLE"))
+        self.assertIn("Cannot read PDF", replies[0]["error"])
+        self.assertEqual(replies[1]["result"]["active_documents"], 1)
+
+    def test_catalog_filters_and_selection_use_the_same_records(self):
+        filters = {"recent": 7, "without_analysis": True}
+        replies = self.run_connection([
+            {"id": 1, "operation": "list", "arguments": {**filters, "fields": ["title", "year"]}},
+            {"id": 2, "operation": "search", "arguments": {**filters, "query": "energy", "fields": ["page"]}},
+            {"id": 3, "operation": "search", "arguments": {**filters, "query": "energy", "ids_only": True}},
+        ], executable=os.environ.get("PAPERMASTER_TEST_EXECUTABLE"))
+        self.assertEqual(replies[0]["result"]["results"], [{"id": "fixture", "title": self.title, "year": None}])
+        self.assertEqual(replies[1]["result"]["results"], [{"id": "fixture", "page": 1}])
+        self.assertEqual(replies[2]["result"]["results"], ["fixture"])
+
     def test_requests_preserve_correlation_unicode_and_embedded_newlines(self):
         replies = self.run_connection([
             {"id": "metadata", "operation": "get", "arguments": {"identifier": "fixture"}},
@@ -108,12 +129,14 @@ class BridgeIntegrationTests(unittest.TestCase):
     def test_packaged_connection_runs_from_an_explicit_library_path(self):
         replies = self.run_connection([
             {"id": "packaged", "operation": "get", "arguments": {"identifier": "fixture"}},
+            {"id": "chinese", "operation": "search", "arguments": {"query": "无源性分析", "ids_only": True}},
             {"id": "invalid", "operation": "read", "arguments": {"identifier": "fixture", "first": -1}},
             {"id": "alive", "operation": "stats"},
         ], executable=os.environ["PAPERMASTER_TEST_EXECUTABLE"])
         self.assertEqual(replies[0]["result"]["title"], self.title)
-        self.assertIn("error", replies[1])
-        self.assertEqual(replies[2]["result"]["active_documents"], 1)
+        self.assertEqual(replies[1]["result"]["results"], ["fixture"])
+        self.assertIn("error", replies[2])
+        self.assertEqual(replies[3]["result"]["active_documents"], 1)
 
 
 if __name__ == "__main__":
