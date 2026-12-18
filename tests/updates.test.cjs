@@ -27,7 +27,16 @@ test('compares Semantic Versioning strings accurately', () => {
   assert.equal(isNewerVersion('0.9.2', '0.9.1'), false);
 });
 
-test('selects Windows archive and SHA256SUMS.txt assets and parses checksums', () => {
+test('selects Windows installer or archive and SHA256SUMS.txt assets and parses checksums', () => {
+  const { packageAsset: setupAsset, checksumAsset: setupChecksum } = selectReleaseAssets([
+    { name: 'papermaster.skill', browser_download_url: 'https://github.com/wyz0903/PaperMaster/releases/download/v0.10.0/papermaster.skill', size: 5100 },
+    { name: 'PaperMaster-0.10.0-win-x64.zip', browser_download_url: 'https://github.com/wyz0903/PaperMaster/releases/download/v0.10.0/PaperMaster-0.10.0-win-x64.zip', size: 199000000 },
+    { name: 'PaperMaster-0.10.0-win-x64-setup.exe', browser_download_url: 'https://github.com/wyz0903/PaperMaster/releases/download/v0.10.0/PaperMaster-0.10.0-win-x64-setup.exe', size: 185000000 },
+    { name: 'SHA256SUMS.txt', browser_download_url: 'https://github.com/wyz0903/PaperMaster/releases/download/v0.10.0/SHA256SUMS.txt', size: 160 },
+  ]);
+  assert.equal(setupAsset.name, 'PaperMaster-0.10.0-win-x64-setup.exe');
+  assert.equal(setupChecksum.name, 'SHA256SUMS.txt');
+
   const { packageAsset, checksumAsset } = selectReleaseAssets([
     { name: 'papermaster.skill', browser_download_url: 'https://github.com/wyz0903/PaperMaster/releases/download/v0.9.3/papermaster.skill', size: 5100 },
     { name: 'PaperMaster-0.9.3-win32-x64.zip', browser_download_url: 'https://github.com/wyz0903/PaperMaster/releases/download/v0.9.3/PaperMaster-0.9.3-win32-x64.zip', size: 199000000 },

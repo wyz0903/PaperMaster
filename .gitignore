@@ -2,6 +2,7 @@
 .build/
 build/
 dist/
+release/
 *.egg-info/
 __pycache__/
 *.pyc

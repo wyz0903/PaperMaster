@@ -12,8 +12,37 @@
   <div class="app">
     <aside class="rail" aria-label="文献库">
       <header class="brand">
-        <h1>PaperMaster</h1>
-        <p>文献索引</p>
+        <svg class="brand-mark" viewBox="0 0 256 256" width="28" height="28" aria-hidden="true">
+          <defs>
+            <linearGradient id="pm-bg" x1="0.28" y1="0" x2="0.72" y2="1">
+              <stop offset="0%" stop-color="#2c2722"/>
+              <stop offset="100%" stop-color="#181512"/>
+            </linearGradient>
+            <linearGradient id="pm-ivory" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#fdfaf4"/>
+              <stop offset="100%" stop-color="#f1ebe0"/>
+            </linearGradient>
+            <linearGradient id="pm-dot" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#74b892"/>
+              <stop offset="100%" stop-color="#436b55"/>
+            </linearGradient>
+          </defs>
+          <path d="M 64 8 L 192 8 C 226.72 8 248 29.28 248 64 L 248 192 C 248 226.72 226.72 248 192 248 L 64 248 C 29.28 248 8 226.72 8 192 L 8 64 C 8 29.28 29.28 8 64 8 Z" fill="url(#pm-bg)"/>
+          <path class="brand-mark-rim" d="M 64 13 L 192 13 C 223.8 13 243 32.2 243 64 L 243 192 C 243 223.8 223.8 243 192 243 L 64 243 C 32.2 243 13 223.8 13 192 L 13 64 C 13 32.2 32.2 13 64 13 Z"/>
+          <g transform="translate(128 128) scale(1.06) translate(-128 -128)">
+            <g fill="url(#pm-ivory)">
+              <g transform="translate(128 128) scale(0.95) translate(-128 -128)">
+                <path fill-rule="evenodd" d="M34 73 H72 A33.5 33.5 0 0 1 72 140 H57 V181 H34 Z M57 93.5 V119.5 H71 A13 13 0 0 0 71 93.5 Z"/>
+                <path fill-rule="evenodd" d="M165 104 H186 V181 H165 V170.5 C159 178.5 150.5 182.5 140 182.5 C121.5 182.5 109 167 109 142.5 C109 118 121.5 102.5 140 102.5 C150.5 102.5 159 106.5 165 114.5 Z M147.5 121.5 C137 121.5 130.5 130 130.5 142.5 C130.5 155 137 163.5 147.5 163.5 C158 163.5 165 155 165 142.5 C165 130 158 121.5 147.5 121.5 Z"/>
+              </g>
+            </g>
+            <circle cx="206" cy="166.5" r="12" fill="url(#pm-dot)"/>
+          </g>
+        </svg>
+        <div class="brand-text">
+          <h1>PaperMaster</h1>
+          <p>本地科研文献库</p>
+        </div>
       </header>
       <dl class="library-stats">
         <div><dt>文献</dt><dd id="active-count">—</dd></div>
@@ -27,10 +56,20 @@
         <button id="agent-skill" class="button" type="button">Agent 技能</button>
         <button id="refresh" class="button" type="button" title="刷新数据库（F5）">刷新</button>
       </div>
-      <footer class="library-location">
-        <span>数据库位置</span>
-        <p id="library-path" title="文献库位置"></p>
-      </footer>
+      <div class="rail-footer">
+        <div class="theme-row">
+          <span class="rail-label">外观主题</span>
+          <div id="theme-group" class="segmented" role="radiogroup" aria-label="外观主题">
+            <button class="seg-btn" type="button" data-theme="system" aria-pressed="true">系统</button>
+            <button class="seg-btn" type="button" data-theme="light" aria-pressed="false">浅色</button>
+            <button class="seg-btn" type="button" data-theme="dark" aria-pressed="false">深色</button>
+          </div>
+        </div>
+        <footer class="library-location">
+          <span class="rail-label">数据库位置</span>
+          <p id="library-path" title="文献库位置"></p>
+        </footer>
+      </div>
     </aside>
 
     <main class="catalog" aria-label="文献目录">
@@ -213,7 +252,7 @@
         <div><dt>当前版本</dt><dd id="update-current"></dd></div>
         <div><dt>最新版本</dt><dd id="update-latest"></dd></div>
         <div id="update-published-row" hidden><dt>发布时间</dt><dd id="update-published"></dd></div>
-        <div id="update-package-row" hidden><dt>更新包</dt><dd id="update-package"></dd></div>
+        <div id="update-package-row" hidden><dt>安装程序</dt><dd id="update-package"></dd></div>
       </dl>
       <p id="update-notes-label" class="skill-note" hidden>更新说明</p>
       <pre id="update-notes" class="skill-instructions" hidden></pre>
@@ -222,7 +261,7 @@
       <span id="update-message" class="share-message" role="status" aria-live="polite"></span>
       <button id="update-close" class="button" type="button">关闭</button>
       <button id="update-open" class="button" type="button">打开发布页</button>
-      <button id="update-download" class="button primary" type="button" hidden>下载更新包</button>
+      <button id="update-download" class="button primary" type="button" hidden>下载安装程序</button>
     </footer>
   </dialog>
 

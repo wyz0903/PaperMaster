@@ -1,5 +1,5 @@
-const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, shell } = require('electron');
-const { existsSync } = require('node:fs');
+const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, shell } = require('electron');
+const { existsSync, readFileSync, writeFileSync, mkdirSync } = require('node:fs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -7,6 +7,60 @@ const { Backend } = require('./backend.cjs');
 const { DEFAULT_REPOSITORY, checkForUpdates, downloadAndVerifyAsset, isAllowedGitHubUrl } = require('./updates.cjs');
 
 app.commandLine.appendSwitch('lang', 'zh-CN');
+if (process.platform === 'win32') app.setAppUserModelId('io.papermaster.app');
+
+const VALID_THEMES = new Set(['system', 'light', 'dark']);
+let themePref = 'system';
+
+function prefsPath() {
+  return path.join(app.getPath('userData'), 'preferences.json');
+}
+
+function loadThemePref() {
+  try {
+    const raw = JSON.parse(readFileSync(prefsPath(), 'utf8'));
+    if (raw && VALID_THEMES.has(raw.theme)) return raw.theme;
+  } catch {}
+  return 'system';
+}
+
+function saveThemePref(next) {
+  try {
+    const file = prefsPath();
+    mkdirSync(path.dirname(file), { recursive: true });
+    let data = {};
+    try { data = JSON.parse(readFileSync(file, 'utf8')) || {}; } catch {}
+    data.theme = next;
+    writeFileSync(file, JSON.stringify(data, null, 2), 'utf8');
+  } catch {}
+}
+
+function resolveTheme(pref = themePref) {
+  if (pref === 'dark') return 'dark';
+  if (pref === 'light') return 'light';
+  return nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
+}
+
+function currentThemeState() {
+  return { preference: themePref, resolved: resolveTheme(themePref) };
+}
+
+function broadcastTheme() {
+  const state = currentThemeState();
+  if (window && !window.isDestroyed()) {
+    window.setBackgroundColor(state.resolved === 'dark' ? '#141923' : '#ffffff');
+    window.webContents.send('theme-changed', state);
+  }
+}
+
+function setThemePreference(next) {
+  const pref = VALID_THEMES.has(next) ? next : 'system';
+  themePref = pref;
+  nativeTheme.themeSource = pref;
+  saveThemePref(pref);
+  broadcastTheme();
+  return currentThemeState();
+}
 
 let backend;
 let window;
@@ -235,9 +289,23 @@ async function initialize() {
     await shell.openExternal(url);
     return true;
   });
+  ipcMain.handle('get-theme', event => {
+    validateSender(event);
+    return currentThemeState();
+  });
+  ipcMain.handle('set-theme', (event, preference) => {
+    validateSender(event);
+    return setThemePreference(preference);
+  });
+
+  themePref = loadThemePref();
+  nativeTheme.themeSource = themePref;
+  nativeTheme.on('updated', broadcastTheme);
+  const initialTheme = resolveTheme(themePref);
 
   window = new BrowserWindow({ title: 'PaperMaster 文献索引', width: 1480, height: 920, minWidth: 1100, minHeight: 720,
-    backgroundColor: '#e6e8e1', show: true,
+    icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
+    backgroundColor: initialTheme === 'dark' ? '#141923' : '#ffffff', show: true,
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event, url) => { if (url !== page) event.preventDefault(); });
@@ -262,7 +330,18 @@ async function initialize() {
       { role: 'quit', label: '退出' },
     ] },
     { label: '编辑', submenu: [{ role: 'undo', label: '撤销' }, { role: 'redo', label: '重做' }, { type: 'separator' }, { role: 'cut', label: '剪切' }, { role: 'copy', label: '复制' }, { role: 'paste', label: '粘贴' }, { role: 'selectAll', label: '全选' }] },
-    { label: '视图', submenu: [{ label: '刷新数据库', accelerator: 'F5', click: () => window.webContents.send('shortcut', 'refresh') }, { role: 'togglefullscreen', label: '全屏' }, { role: 'toggleDevTools', label: '开发者工具' }] },
+    { label: '视图', submenu: [
+      { label: '刷新数据库', accelerator: 'F5', click: () => window.webContents.send('shortcut', 'refresh') },
+      { type: 'separator' },
+      { label: '外观主题', submenu: [
+        { label: '跟随系统', type: 'radio', checked: themePref === 'system', click: () => setThemePreference('system') },
+        { label: '浅色模式', type: 'radio', checked: themePref === 'light', click: () => setThemePreference('light') },
+        { label: '深色模式', type: 'radio', checked: themePref === 'dark', click: () => setThemePreference('dark') },
+      ] },
+      { type: 'separator' },
+      { role: 'togglefullscreen', label: '全屏' },
+      { role: 'toggleDevTools', label: '开发者工具' },
+    ] },
     { label: '帮助', submenu: [
       { label: 'Agent 技能…', click: () => window.webContents.send('shortcut', 'agent-skill') },
       { type: 'separator' },

@@ -75,7 +75,10 @@ function selectReleaseAssets(rawAssets) {
       downloadUrl: item.browser_download_url,
       size: Number(item.size || 0),
     }));
-  const packageAsset = assets.find(asset => /win32.*x64.*\.zip$/i.test(asset.name))
+  const packageAsset = assets.find(asset => /setup.*\.exe$/i.test(asset.name))
+    || assets.find(asset => /win.*x64.*\.exe$/i.test(asset.name))
+    || assets.find(asset => /\.exe$/i.test(asset.name))
+    || assets.find(asset => /win32.*x64.*\.zip$/i.test(asset.name))
     || assets.find(asset => /\.zip$/i.test(asset.name))
     || null;
   const checksumAsset = assets.find(asset => asset.name.toLowerCase() === 'sha256sums.txt') || null;

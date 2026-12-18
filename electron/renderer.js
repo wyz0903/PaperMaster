@@ -413,7 +413,7 @@ function showUpdateDialog(info) {
   const available = Boolean(info.updateAvailable);
   $('update-title').textContent = available ? '发现新版本' : '已是最新版本';
   $('update-description').textContent = available
-    ? `检测到 PaperMaster v${info.latestVersion}。下载更新包后将在文件夹中显示，解压即可替换使用。`
+    ? `检测到 PaperMaster v${info.latestVersion}。下载安装程序后将在文件夹中显示，运行安装程序即可原地升级并保留本地文献库。`
     : `当前运行的 PaperMaster v${info.currentVersion} 已是最新版本。`;
   $('update-current').textContent = `v${info.currentVersion}`;
   $('update-latest').textContent = `v${info.latestVersion}`;
@@ -462,14 +462,14 @@ async function downloadUpdatePackage() {
   updateBusy = true;
   $('update-download').disabled = true;
   $('update-close').disabled = true;
-  $('update-message').textContent = '正在下载更新包…';
+  $('update-message').textContent = '正在下载安装程序…';
   $('update-message').classList.remove('error');
   try {
     const result = await api.downloadUpdate();
     $('update-message').textContent = result.verified
       ? `已下载 ${result.fileName}（SHA-256 校验通过），已在文件夹中显示。`
       : `已下载 ${result.fileName}，已在文件夹中显示。`;
-    status(`更新包已下载：${result.fileName}`);
+    status(`安装程序已下载：${result.fileName}`);
   } catch (error) {
     $('update-message').textContent = cleanIpcMessage(error);
     $('update-message').classList.add('error');
@@ -908,11 +908,27 @@ api.onUpdateDownloadProgress(progress => {
   if (!updateBusy) return;
   if (progress.total > 0) {
     const percent = Math.min(100, Math.round((progress.received / progress.total) * 100));
-    $('update-message').textContent = `正在下载更新包… ${percent}%（${formatBytes(progress.received)} / ${formatBytes(progress.total)}）`;
+    $('update-message').textContent = `正在下载安装程序… ${percent}%（${formatBytes(progress.received)} / ${formatBytes(progress.total)}）`;
   } else {
-    $('update-message').textContent = `正在下载更新包… ${formatBytes(progress.received)}`;
+    $('update-message').textContent = `正在下载安装程序… ${formatBytes(progress.received)}`;
   }
 });
+function applyTheme(themeState) {
+  if (!themeState) return;
+  const resolved = themeState.resolved === 'dark' ? 'dark' : 'light';
+  document.documentElement.dataset.theme = resolved;
+  const pref = themeState.preference || 'system';
+  document.querySelectorAll('#theme-group [data-theme]').forEach(button => {
+    button.setAttribute('aria-pressed', String(button.dataset.theme === pref));
+  });
+}
+document.querySelectorAll('#theme-group [data-theme]').forEach(button => {
+  button.addEventListener('click', () => {
+    api.setTheme(button.dataset.theme).then(applyTheme).catch(() => {});
+  });
+});
+api.onThemeChanged(applyTheme);
+api.getTheme().then(applyTheme).catch(() => {});
 api.onShortcut(action => {
   if (action === 'import') run(importDocuments);
   else if (action === 'share') run(openShareDialog);

@@ -2,9 +2,9 @@
 
 PaperMaster stores papers, physical pages, and authored analyses in one local library. Research agents use the command line across projects. The Simplified Chinese Electron application supports search, evidence inspection, import, citations, and sharing.
 
-## Release 0.9.2
+## Release 0.10.0
 
-Published on GitHub at [wyz0903/PaperMaster](https://github.com/wyz0903/PaperMaster) under the MIT License. Research agents can query GitHub Releases on demand with `papermaster check-update` or `papermaster doctor --check-update` while keeping default library commands offline. The desktop application adds **帮助 → 检查更新…** and a silent startup update check, with direct archive download, Secure Hash Algorithm 256 (SHA-256) verification against `SHA256SUMS.txt`, and Explorer reveal.
+Published on GitHub at [wyz0903/PaperMaster](https://github.com/wyz0903/PaperMaster) under the MIT License. Unified the Master Series Cool Slate Studio visual design language with Botanical Pine accents and full **Light / Dark / Follow System** theme switching, and migrated Windows distribution to a standard local NSIS installer (`PaperMaster-0.10.0-win-x64-setup.exe`) that preserves the local literature library across upgrades and uninstalls. Research agents can query GitHub Releases on demand with `papermaster check-update` or `papermaster doctor --check-update` while keeping default library commands offline. The desktop application provides **帮助 → 检查更新…** and a silent startup update check, with direct installer download, Secure Hash Algorithm 256 (SHA-256) verification against `SHA256SUMS.txt`, and Explorer reveal.
 
 The bundled skill covers research requests such as identifying prior work, checking novelty, and finding evidence for citations. The desktop installation guide includes a prompt to test automatic selection.
 
@@ -36,7 +36,7 @@ Choose new or empty directories for snapshots and restores. A snapshot contains 
 
 ## Run
 
-Extract the entire distribution and run `dist/0.9.2/PaperMaster-win32-x64/PaperMaster.exe`. The Help menu provides the bundled agent skill, installation commands for Codex and Claude Code, and in-app update checking.
+Download and run the Windows x64 installer (`PaperMaster-0.10.0-win-x64-setup.exe`) from GitHub Releases (supports custom installation directory; defaults to per-user `%LOCALAPPDATA%\Programs\PaperMaster` and preserves your local library on upgrades). The Help menu provides the bundled agent skill, installation commands for Codex and Claude Code, and in-app update checking.
 
 ## Library
 
@@ -48,7 +48,7 @@ The library was created by the 2026-11-02 migration and continues to receive imp
 
 ## Agent connection
 
-The packaged agent executable is `dist/0.9.2/PaperMaster-win32-x64/resources/papermaster-agent/papermaster-agent.exe`. Set `PAPERMASTER_EXE` to its full path or provide a `papermaster` command on the search path. See [the command reference](docs/agent-usage.md) for use from PowerShell.
+The packaged agent executable is `<InstallDir>/resources/papermaster-agent/papermaster-agent.exe` (or `release/win-unpacked/resources/papermaster-agent/papermaster-agent.exe` in local builds). Set `PAPERMASTER_EXE` to its full path or provide a `papermaster` command on the search path. See [the command reference](docs/agent-usage.md) for use from PowerShell.
 
 `packaging/build_skill.py` bundles `skill/SKILL.md`, `skill/agents/openai.yaml`, and `docs/agent-usage.md` (as `references/agent-usage.md`) into `dist/papermaster.skill`. Use one target per client. Update an existing installation in place. For new installations, the example below installs both clients.
 

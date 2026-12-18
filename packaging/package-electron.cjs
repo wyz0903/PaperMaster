@@ -9,12 +9,16 @@ async function main() {
   const source = require('../package.json');
   await fs.mkdir(stage, { recursive: true });
   await fs.cp(path.join(root, 'electron'), path.join(stage, 'electron'), { recursive: true });
+  if (existsSync(path.join(root, 'assets'))) {
+    await fs.cp(path.join(root, 'assets'), path.join(stage, 'assets'), { recursive: true });
+  }
   await fs.writeFile(path.join(stage, 'package.json'), JSON.stringify({
     name: source.name, productName: source.productName, version: source.version,
     description: source.description, author: source.author, main: source.main,
   }, null, 2));
   const outputs = await packager({
     dir: stage, name: 'PaperMaster', platform: 'win32', arch: 'x64',
+    icon: existsSync(path.join(root, 'assets', 'icon.ico')) ? path.join(root, 'assets', 'icon.ico') : undefined,
     electronVersion: source.devDependencies.electron,
     electronZipDir: existsSync(path.join(root, '.build', `electron-v${source.devDependencies.electron}-win32-x64.zip`)) ? path.join(root, '.build') : undefined,
     out: path.join(root, 'dist', source.version), overwrite: true, asar: true,
