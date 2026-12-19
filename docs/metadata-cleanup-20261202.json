@@ -1,7 +1,7 @@
 {
   "date": "2026-12-02",
-  "library": "C:\\Users\\19557\\PaperMasterLibrary",
-  "backup": "C:\\Users\\19557\\PaperMasterLibrary\\.backups\\before-metadata-cleanup-20261202T140456Z.sqlite3",
+  "library": "%USERPROFILE%\\PaperMasterLibrary",
+  "backup": "%USERPROFILE%\\PaperMasterLibrary\\.backups\\before-metadata-cleanup-20261202T140456Z.sqlite3",
   "backup_bytes": 491327488,
   "backup_documents": 1194,
   "documents_cleaned": 1048,

@@ -1,6 +1,14 @@
 # PaperMaster
 
-PaperMaster stores papers, physical pages, and authored analyses in one local library. Research agents use the command line across projects. The Simplified Chinese Electron application supports search, evidence inspection, import, citations, and sharing.
+[Download for Windows](https://github.com/wyz0903/PaperMaster/releases/latest) · [Preview and verify](https://wyz0903.github.io/en/tools/papermaster/) · [Chinese guide](https://wyz0903.github.io/tools/papermaster/) · [MIT License](LICENSE)
+
+Search a local collection of papers and go directly to the page behind a citation. The desktop app uses Simplified Chinese. Research agents can query the same library from the command line.
+
+[![Search results with the matching sentence highlighted on the original page](https://wyz0903.github.io/previews/papermaster/search.webp)](https://wyz0903.github.io/en/tools/papermaster/)
+
+## Install
+
+Run the Windows x64 installer. It defaults to `%LOCALAPPDATA%\Programs\PaperMaster` and preserves the library on upgrade. Open **帮助** for the bundled skill, installation commands for Codex and Claude Code, and update checks.
 
 ## Desktop workflow
 
@@ -32,15 +40,11 @@ Choose new or empty directories for snapshots and restores. A snapshot contains 
 
 ## Documentation map
 
-- `docs/application-design.md`: architecture, data model, interface behavior, identifier rules, and a historical report index.
-- `docs/agent-usage.md`: canonical command reference for research agents.
-- `skill/SKILL.md` and `skill/agents/openai.yaml`: agent skill entry point and Codex metadata.
-- `AGENTS.md`: repository working rules.
+- [Application design](docs/application-design.md) covers the data model, interface, identifiers and historical reports.
+- [Command reference](docs/agent-usage.md) documents the research workflow for agents.
+- [Skill entry point](skill/SKILL.md) and [Codex metadata](skill/agents/openai.yaml) configure agent access.
+- [Engineering rules](AGENTS.md) describe how to work in the repository.
 - [Development plan](docs/roadmap.md) lists the scope and acceptance criteria for upcoming releases.
-
-## Run
-
-Download and run the [Windows x64 installer](https://github.com/wyz0903/PaperMaster/releases/latest) (supports custom installation directory; defaults to per-user `%LOCALAPPDATA%\Programs\PaperMaster` and preserves your local library on upgrades). The Help menu provides the bundled agent skill, installation commands for Codex and Claude Code, and in-app update checking.
 
 ## Library
 
@@ -48,7 +52,7 @@ The independent library defaults to `%USERPROFILE%\PaperMasterLibrary` on Window
 
 The SQLite database is authoritative for bibliographic fields, original page text, stored analyses, and change history. Original PDF files are stored separately in `papers/` and are immutable after import. Use the backup command for a consistent database snapshot and managed file copies.
 
-The library was created by the 2026-11-02 migration and continues to receive imports and analyses. Run `papermaster stats` for current totals; dated migration measurements and decisions are in the reports listed in `docs/application-design.md`.
+Run `papermaster stats` for current totals. The [design notes](docs/application-design.md) list historical migration measurements and decisions.
 
 ## Agent connection
 

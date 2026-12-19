@@ -1,6 +1,6 @@
 {
   "date": "2026-11-02",
-  "library": "C:\\Users\\19557\\PaperMasterLibrary",
+  "library": "%USERPROFILE%\\PaperMasterLibrary",
   "imported_documents": 1048,
   "preserved_analyses": 877,
   "related_identifiers_reclassified": 80,
@@ -103,7 +103,7 @@
   ],
   "source_collection_modified": false,
   "current_counts": {
-    "library": "C:\\Users\\19557\\PaperMasterLibrary",
+    "library": "%USERPROFILE%\\PaperMasterLibrary",
     "active_documents": 1040,
     "trashed_documents": 8,
     "pages": 21390,
