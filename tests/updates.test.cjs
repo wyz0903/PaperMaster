@@ -156,6 +156,9 @@ test('downloads archive and verifies SHA-256 against SHA256SUMS.txt', async t =>
   await assert.rejects(retry({ checksumAsset: null }), /缺少 SHA-256/);
   await assert.rejects(retry({ fetchImpl: async () => new Response('unavailable', { status: 503 }) }), /核对/);
   await assert.rejects(retry({ packageAsset: { ...packageAsset, size: archiveData.length + 1 } }), /校验失败/);
+  await assert.rejects(retry({ packageAsset: { ...packageAsset, size: archiveData.length - 1 } }), /大小/);
+  await assert.rejects(retry({ fetchImpl: async url => url.endsWith('.txt') ? fetchGood(url) :
+    new Response(new ReadableStream({ start(controller) { controller.error(new Error('disconnected')); } })) }), /disconnected/);
   await assert.rejects(retry({ packageAsset: { ...packageAsset, name: '../PaperMaster-unsafe.exe' } }), /文件名/);
   await assert.rejects(retry({ packageAsset: { ...packageAsset, sha256: '0'.repeat(64) } }), /核对/);
   assert.deepEqual(await fs.readFile(downloaded.filePath), archiveData);

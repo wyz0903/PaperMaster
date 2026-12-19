@@ -8,7 +8,7 @@ a = Analysis(
     hiddenimports=['papermaster.bridge', 'papermaster.updates'],
     datas=copy_metadata('pymupdf'),
     excludes=['PySide6', 'PyQt6', 'PyQt5', 'PySide2', 'tkinter', 'matplotlib', 'IPython', 'pytest',
-              'numpy', 'scipy', 'pandas', 'torch', 'PIL', 'lxml', 'brotli', 'brotlicffi'],
+              'numpy', 'scipy', 'pandas', 'torch', 'fontTools', 'PIL', 'lxml', 'brotli', 'brotlicffi'],
 )
 pyz = PYZ(a.pure)
 agent = EXE(pyz, a.scripts, [], exclude_binaries=True, name='papermaster-agent', console=True)

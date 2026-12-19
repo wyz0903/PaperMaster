@@ -51,7 +51,7 @@ function buildMeta(record) {
 
 function sourceLabel(record) {
   if (record.match_source === 'fulltext') return `原文，第 ${record.page} 页`;
-  if (record.match_source === 'analysis') return record.analysis_author ? `分析，${record.analysis_author}` : '分析记录';
+  if (record.match_source === 'analysis') return record.analysis_author ? `分析 · ${record.analysis_author}` : '分析记录';
   return '书目信息';
 }
 
@@ -627,7 +627,7 @@ function renderBibliographic(record) {
   const fields = [
     ['作者', (record.authors || []).length ? record.authors.join('、') : '未记录'],
     ['年份', record.year ? String(record.year) : '未记录'],
-    ['出版载体', record.venue || '未记录'],
+    ['来源', record.venue || '未记录'],
     ['DOI', record.doi || '未记录'],
     ['版本', versionNames[record.version_type] || record.version_type || '未确认'],
   ];

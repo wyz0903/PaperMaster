@@ -1,8 +1,6 @@
 const crypto = require('node:crypto');
-const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
-const { pipeline } = require('node:stream/promises');
 
 const DEFAULT_REPOSITORY = 'wyz0903/PaperMaster';
 const VERSION_PATTERN = /^[vV]?(\d+(?:\.\d+)*)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
@@ -206,15 +204,16 @@ async function downloadAndVerifyAsset({
     const total = packageAsset.size || Number(response.headers?.get?.('content-length')) || 0;
     const hash = crypto.createHash('sha256');
     let received = 0;
-    await pipeline(response.body, async function* (input) {
-      for await (const chunk of input) {
+    async function* chunks() {
+      for await (const chunk of response.body) {
         received += chunk.length;
         if (total && received > total) throw new Error('安装包大小与发布信息不符。');
         hash.update(chunk);
         onProgress?.({ received, total });
         yield chunk;
       }
-    }, fs.createWriteStream(partPath, { flags: 'wx' }), { signal });
+    }
+    await fsp.writeFile(partPath, chunks(), { flag: 'wx', signal });
     const sha256 = hash.digest('hex');
     if (sha256 !== expected || (total && received !== total)) {
       throw new Error('更新包 SHA-256 校验失败，已删除损坏文件。');
