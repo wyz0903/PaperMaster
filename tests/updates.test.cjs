@@ -150,6 +150,17 @@ test('downloads archive and verifies SHA-256 against SHA256SUMS.txt', async t =>
     }),
     /SHA-256 校验失败/
   );
+  const retry = overrides => downloadAndVerifyAsset({
+    packageAsset, checksumAsset, downloadsDir: tempDir, currentVersion: '0.9.2', fetchImpl: fetchGood, ...overrides,
+  });
+  await assert.rejects(retry({ checksumAsset: null }), /缺少 SHA-256/);
+  await assert.rejects(retry({ fetchImpl: async () => new Response('unavailable', { status: 503 }) }), /核对/);
+  await assert.rejects(retry({ packageAsset: { ...packageAsset, size: archiveData.length + 1 } }), /校验失败/);
+  await assert.rejects(retry({ packageAsset: { ...packageAsset, name: '../PaperMaster-unsafe.exe' } }), /文件名/);
+  await assert.rejects(retry({ packageAsset: { ...packageAsset, sha256: '0'.repeat(64) } }), /核对/);
+  assert.deepEqual(await fs.readFile(downloaded.filePath), archiveData);
+  assert.deepEqual((await fs.readdir(tempDir)).filter(name => name.endsWith('.part')), []);
+  assert.equal((await retry({ packageAsset: { ...packageAsset, sha256: expectedSha }, checksumAsset: null })).verified, true);
   const leftovers = await fs.readdir(failDir);
   assert.deepEqual(leftovers, []);
 });

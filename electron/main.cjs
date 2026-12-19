@@ -141,7 +141,7 @@ async function initialize() {
     if (!operations.has(operation)) throw new Error('Unknown database operation.');
     return backend.request(operation, arguments_);
   });
-  ipcMain.handle('import', async event => {
+  ipcMain.handle('import', async (event, files) => {
     validateSender(event);
     if (busy) throw new Error('已有操作正在进行。');
     busy = true;
@@ -150,7 +150,11 @@ async function initialize() {
     const versions = [];
     const errors = [];
     try {
-      const selected = await dialog.showOpenDialog(window, { title: '导入文献', properties: ['openFile', 'multiSelections'], filters: [{ name: 'PDF 文献', extensions: ['pdf'] }] });
+      if (files && (!Array.isArray(files) || !files.length ||
+          files.some(file => !path.isAbsolute(file) || path.extname(file).toLowerCase() !== '.pdf'))) {
+        throw new Error('只支持拖入本机 PDF 文件。');
+      }
+      const selected = files ? { filePaths: files } : await dialog.showOpenDialog(window, { title: '导入文献', properties: ['openFile', 'multiSelections'], filters: [{ name: 'PDF 文献', extensions: ['pdf'] }] });
       if (selected.canceled) return null;
       for (const [index, file] of selected.filePaths.entries()) {
         window.webContents.send('import-progress', { current: index + 1, total: selected.filePaths.length, name: path.basename(file) });
@@ -164,9 +168,13 @@ async function initialize() {
       return { imported, reused, versions, errors };
     } finally { busy = false; }
   });
-  ipcMain.handle('export', async (event, identifiers) => {
+  ipcMain.handle('export', async (event, identifiers, copy) => {
     validateSender(event);
     const text = await backend.request('export_bibtex', { identifiers });
+    if (copy) {
+      clipboard.writeText(text);
+      return true;
+    }
     const target = await dialog.showSaveDialog(window, { title: '导出引用', defaultPath: 'references.bib', filters: [{ name: 'BibTeX 参考文献', extensions: ['bib'] }] });
     if (target.canceled) return false;
     await fs.writeFile(target.filePath, text, 'utf8');
@@ -303,7 +311,7 @@ async function initialize() {
   nativeTheme.on('updated', broadcastTheme);
   const initialTheme = resolveTheme(themePref);
 
-  window = new BrowserWindow({ title: 'PaperMaster 文献索引', width: 1480, height: 920, minWidth: 1100, minHeight: 720,
+  window = new BrowserWindow({ title: 'PaperMaster 文献索引', width: 1480, height: 920, minWidth: 960, minHeight: 620,
     icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
     backgroundColor: initialTheme === 'dark' ? '#141923' : '#ffffff', show: true,
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } });

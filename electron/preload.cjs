@@ -1,8 +1,9 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('papermaster', {
   database: (operation, arguments_) => ipcRenderer.invoke('database', operation, arguments_),
-  importDocuments: () => ipcRenderer.invoke('import'),
+  importDocuments: files => ipcRenderer.invoke('import', files?.map(file => webUtils.getPathForFile(file))),
+  copyReference: identifier => ipcRenderer.invoke('export', [identifier], true),
   exportReferences: identifiers => ipcRenderer.invoke('export', identifiers),
   exportShared: identifiers => ipcRenderer.invoke('share-export', identifiers),
   inspectShared: () => ipcRenderer.invoke('share-inspect'),

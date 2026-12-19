@@ -31,4 +31,4 @@ def serve(library: Library):
             response = {"id": request_id, "result": result}
         except (ValueError, KeyError, TypeError, OSError, sqlite3.Error) as error:
             response = {"id": request_id, "error": str(error)}
-        print(json.dumps(response, ensure_ascii=False), flush=True)
+        print(json.dumps(response, ensure_ascii=False, separators=(",", ":")), flush=True)

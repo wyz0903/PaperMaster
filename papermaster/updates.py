@@ -3,8 +3,6 @@ from __future__ import annotations
 
 import json
 import re
-from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
 
 from . import __version__
 
@@ -111,6 +109,8 @@ def check_update(
     opener=None,
 ) -> dict:
     """Query GitHub Releases for the latest release and compare versions."""
+    from urllib.error import HTTPError, URLError
+    from urllib.request import Request, urlopen
     if not isinstance(repo, str) or not REPOSITORY_PATTERN.fullmatch(repo):
         raise ValueError("Repository must use the 'owner/name' format.")
     if timeout <= 0:

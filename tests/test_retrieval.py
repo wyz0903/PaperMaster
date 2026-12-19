@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from papermaster.library import Library
+from papermaster.library import Library, tokens
 
 
 class RetrievalTests(unittest.TestCase):
@@ -24,6 +24,36 @@ class RetrievalTests(unittest.TestCase):
         with self.library.connect() as db:
             db.execute("UPDATE documents SET created_at='2026-12-12T12:00:00+00:00'")
             db.execute("UPDATE documents SET created_at='2026-12-12T11:59:59+00:00' WHERE id='0001'")
+
+    def test_session_recovers_after_error_and_sees_external_changes(self):
+        other = Library(self.library.root)
+        with self.library.session():
+            with self.assertRaises(ValueError):
+                self.library.read("0001", 3)
+            self.assertEqual(self.library.stats()["active_documents"], 8)
+            other.add({"id": "Z", "title": "Control"}, ["First", "Second"])
+            self.assertEqual(self.library.stats()["active_documents"], 9)
+            result = self.library.read("Z", 2)
+            self.assertEqual(result["pages"][0]["evidence_id"], "Z:page:2")
+            self.assertEqual(self.library.search("Second")["results"][0]["id"], "Z")
+
+    def test_reindex_preserves_metadata_precedence_and_page_ranking(self):
+        self.assertEqual(tokens("ＦＴＳ5：模型预测 x_2 中"), "fts5 模型 型预 预测 x 2 中")
+        ranks = ("default", "evidence")
+        before = [self.library.search("Control", rank=rank) for rank in ranks]
+        for _ in range(2):
+            self.assertEqual(self.library.reindex(), {"documents": 9, "pages": 15, "analyses": 3})
+            self.assertEqual([self.library.search("Control", rank=rank) for rank in ranks], before)
+        self.assertEqual(before[0]["results"][0]["match_source"], "metadata")
+        self.assertEqual(before[1]["results"][0]["match_source"], "fulltext")
+
+    def test_bibtex_batch_order_and_special_characters(self):
+        self.library.add({"id": "Z", "title": r"A\B & {C} costs $10_0 #1"})
+        result = self.library.export_bibtex(["Z", "0001"])
+        self.assertIn(r"A\textbackslash{}B \& \{C\} costs \$10\_0 \#1", result)
+        self.assertLess(result.index("@article{Z"), result.index("@article{0001"))
+        with self.assertRaisesRegex(ValueError, "Unknown document: missing"):
+            self.library.export_bibtex(["Z", "missing"])
 
     def test_filtered_counts_and_import_time_boundary(self):
         with patch("papermaster.library.now", return_value="2026-12-13T12:00:00+00:00"):

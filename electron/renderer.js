@@ -140,7 +140,7 @@ function catalogOptions() {
   if (query) Object.assign(options, {
     query, scope: state.scope, field: $('search-field').value || null,
     literal: $('query-mode').value === 'literal', phrase: $('query-mode').value === 'phrase',
-    rank: $('prefer-evidence').checked ? 'evidence' : 'default',
+    rank: state.scope === 'all' && $('prefer-evidence').checked ? 'evidence' : 'default',
   });
   return options;
 }
@@ -148,7 +148,7 @@ function catalogOptions() {
 async function listIdentifiers(options) {
   const identifiers = [];
   let offset = 0;
-  const limit = options.query ? 200 : 2000;
+  const limit = 2000;
   do {
     const response = await api.database(options.query ? 'search' : 'list', { ...options, limit, offset, ids_only: true });
     identifiers.push(...response.results);
@@ -466,9 +466,7 @@ async function downloadUpdatePackage() {
   $('update-message').classList.remove('error');
   try {
     const result = await api.downloadUpdate();
-    $('update-message').textContent = result.verified
-      ? `已下载 ${result.fileName}（SHA-256 校验通过），已在文件夹中显示。`
-      : `已下载 ${result.fileName}，已在文件夹中显示。`;
+    $('update-message').textContent = `已下载 ${result.fileName}（SHA-256 校验通过），已在文件夹中显示。`;
     status(`安装程序已下载：${result.fileName}`);
   } catch (error) {
     $('update-message').textContent = cleanIpcMessage(error);
@@ -480,127 +478,157 @@ async function downloadUpdatePackage() {
   }
 }
 
-async function refresh() {
-  const load = ++state.load;
-  const selectionAtStart = state.sequence;
-  const options = catalogOptions();
-  const query = options.query;
-  if (!query) state.scope = 'all';
-  renderScope();
-  document.querySelectorAll('[data-scope]').forEach(button => { button.disabled = !query; });
-  $('prefer-evidence').disabled = !query || state.scope !== 'all';
-  $('query-mode').disabled = !query;
-  $('search-field').disabled = !query;
-  $('query-mode').querySelector('[value="expanded"]').disabled = Boolean(options.field);
-  $('clear-query').hidden = !query;
-  const counts = await api.database('stats');
-  if (load !== state.load) return;
+function renderCounts(counts) {
+  state.counts = counts;
   $('active-count').textContent = formatNumber(counts.active_documents);
-  $('analyzed-count').textContent = formatNumber(counts.analyses ?? counts.analyzed_documents);
+  $('pending-count').textContent = formatNumber(counts.active_documents - counts.analyzed_documents);
+  $('analyzed-count').textContent = formatNumber(counts.analyses);
   $('page-count').textContent = formatNumber(counts.pages);
-  $('library-path').textContent = counts.library;
+  $('library-path').textContent = counts.library.split(/[\\/]/).pop() || counts.library;
   $('library-path').title = counts.library;
+}
 
-  const filtered = options.recent || options.without_analysis;
-  const fields = ['title', 'authors', 'year', 'venue'];
-  if (query) fields.push('match_source', 'page', 'analysis_author');
-  const response = await api.database(query ? 'search' : 'list', {
-    ...options, limit: pageSize, offset: state.offset, fields,
+function highlight(container, key) {
+  CSS.highlights.delete(key);
+  if (!state.terms) return;
+  const matches = new Highlight();
+  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+  for (let node; (node = walker.nextNode());) {
+    for (const match of node.data.matchAll(state.terms)) {
+      const range = new Range();
+      range.setStart(node, match.index);
+      range.setEnd(node, match.index + match[0].length);
+      matches.add(range);
+      if (matches.size === 400) break;
+    }
+    if (matches.size === 400) break;
+  }
+  CSS.highlights.set(key, matches);
+  return matches.values().next().value;
+}
+
+function catalogRow(record) {
+  const row = element('tr');
+  row.dataset.id = record.id;
+  row.tabIndex = -1;
+  row.setAttribute('aria-selected', 'false');
+  const selectCell = element('td', undefined, 'select-cell');
+  const checkbox = element('input', undefined, 'select-box');
+  checkbox.type = 'checkbox';
+  checkbox.tabIndex = -1;
+  checkbox.checked = state.checked.has(record.id);
+  checkbox.setAttribute('aria-label', `选择《${record.title}》`);
+  selectCell.append(checkbox);
+  const work = element('td');
+  const title = element('span', record.title, 'document-title');
+  title.title = record.title;
+  work.append(title);
+  const meta = [(record.authors || []).join('、'), record.venue].filter(Boolean).join(' · ');
+  if (meta) work.append(element('span', meta, 'document-meta'));
+  if (record.match_source) work.append(element('span', sourceLabel(record), 'source-marker'));
+  row.append(selectCell, element('td', record.id), work, element('td', record.year || '', 'document-year'));
+  return row;
+}
+
+async function refresh(catalogOnly = false) {
+  clearTimeout(searchTimer);
+  const load = ++state.load;
+  const options = catalogOptions();
+  const { query, recent, without_analysis: pending, field } = options;
+  renderScope();
+  $('prefer-evidence').disabled = state.scope !== 'all';
+  $('query-mode').querySelector('[value="expanded"]').disabled = Boolean($('search-field').value);
+  $('clear-query').hidden = !query;
+  const filters = [recent, pending, field].filter(Boolean).length;
+  $('filter').querySelector('span').textContent = filters || '';
+  const view = query || (recent && pending) ? '' : pending ? 'pending' : recent === 7 ? 'recent' : recent ? '' : 'all';
+  document.querySelectorAll('[data-view]').forEach(button => {
+    button.setAttribute('aria-pressed', String(button.dataset.view === view));
   });
+  const fields = ['title', 'authors', 'year', 'venue'];
+  if (query) fields.push('match_source', 'page', 'analysis_author', 'analysis_id');
+  const [counts, response] = await Promise.all([
+    catalogOnly && state.counts ? null : api.database('stats'),
+    api.database(query ? 'search' : 'list', { ...options, limit: pageSize, offset: state.offset, fields }),
+  ]);
+  if (counts) renderCounts(counts);
   if (load !== state.load) return;
-  $('view-title').textContent = query ? '检索结果' : filtered ? '筛选结果' : '全部文献';
-  $('view-description').textContent = query ? '按相关性排序。'
-    : options.recent ? '按入库时间从新到旧排列。' : '按文献编号排列。';
+  if (state.offset && !response.results.length) {
+    state.offset = 0;
+    return refresh(true);
+  }
+  $('view-title').textContent = query ? '检索结果' : pending ? '待分析' : recent ? '最近入库' : '全部文献';
+  const details = [query ? '按相关性排序' : recent ? '按入库时间排序' : '按文献编号排序'];
+  if (recent) details.push(recent === 1 ? '近 24 小时' : `近 ${recent} 天`);
+  if (pending && query) details.push('仅待分析');
+  if (field) details.push(fieldNames[field]);
+  $('view-description').textContent = details.join(' · ');
 
   state.next = response.next_offset;
   $('previous').disabled = state.offset === 0;
   $('next').disabled = state.next === null;
-  $('page-label').textContent = `第 ${Math.floor(state.offset / pageSize) + 1} 页`;
-  $('result-count').textContent = '共 ' + formatNumber(response.total) + ' 篇';
-  $('select-all').textContent = query || filtered ? '全选结果' : '全选全部';
-  $('select-all').title = '选择当前视图中所有页的文献';
-  $('select-all').disabled = response.results.length === 0;
-  $('search-note').textContent = response.expanded_terms?.length ? '已扩展检索术语' : '';
-  $('search-note').title = (response.expanded_terms || []).join('、');
+  $('page-label').textContent = `第 ${state.offset / pageSize + 1} / ${Math.max(1, Math.ceil(response.total / pageSize))} 页`;
+  $('result-count').textContent = `共 ${formatNumber(response.total)} 篇`;
+  $('select-all').textContent = query || filters ? '全选结果' : '全部选择';
+  $('select-all').disabled = !response.results.length;
+  const expanded = response.expanded_terms || [];
+  $('search-note').textContent = expanded.length ? '已扩展术语' : '';
+  $('search-note').title = expanded.join('、');
+  const words = query ? [...new Set([...query.split(/\s+/), ...expanded])].filter(Boolean) : [];
+  state.terms = words.length ? new RegExp(words.slice(0, 32).sort((a, b) => b.length - a.length).map(RegExp.escape).join('|'), 'giu') : null;
 
-  $('documents').replaceChildren();
-  for (const record of response.results) {
-    const row = element('tr');
-    row.dataset.id = record.id;
-    row.tabIndex = 0;
-    row.setAttribute('aria-selected', 'false');
-
-    const selectCell = element('td', undefined, 'select-cell');
-    const checkbox = document.createElement('input');
-    checkbox.type = 'checkbox';
-    checkbox.className = 'select-box';
-    checkbox.checked = state.checked.has(record.id);
-    checkbox.setAttribute('aria-label', `选择《${record.title}》`);
-    checkbox.addEventListener('click', event => event.stopPropagation());
-    checkbox.addEventListener('change', () => setChecked(record.id, checkbox.checked));
-    selectCell.append(checkbox);
-
-    const identifier = element('td', record.id);
-    const work = element('td');
-    const title = element('span', record.title, 'document-title');
-    title.title = record.title;
-    work.append(title);
-    const meta = element('span', buildMeta(record), 'document-meta');
-    if (meta.textContent) work.append(meta);
-    if (record.match_source) work.append(element('span', sourceLabel(record), 'source-marker'));
-    const year = element('td', record.year || '', 'document-year');
-
-    row.append(selectCell, identifier, work, year);
-    row.addEventListener('click', () => run(() => select(record)));
-    row.addEventListener('keydown', event => {
-      if (event.key === 'Enter') {
-        event.preventDefault();
-        run(() => select(record));
-      } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-        event.preventDefault();
-        const sibling = event.key === 'ArrowDown' ? row.nextElementSibling : row.previousElementSibling;
-        if (sibling) sibling.focus();
-      }
-    });
-    $('documents').append(row);
-  }
-
-  $('empty').hidden = response.results.length > 0;
-  $('empty').querySelector('p').textContent = query || filtered
-    ? '调整检索词或筛选条件后重试。'
-    : '文献库当前没有可显示的记录。';
-  $('clear-search').hidden = !query && !filtered;
+  state.results = new Map(response.results.map(record => [record.id, record]));
+  $('documents').replaceChildren(...response.results.map(catalogRow));
+  highlight($('documents'), 'catalog');
+  const emptyLibrary = !query && !filters;
+  $('empty').hidden = !!response.results.length;
+  $('empty').querySelector('h3').textContent = emptyLibrary ? '导入第一篇文献' : '没有匹配的文献';
+  $('empty').querySelector('p').textContent = emptyLibrary ? '将 PDF 拖到这里，即可建立可检索的本地文献库。' : '换个关键词或调整筛选条件后再试。';
+  $('clear-search').hidden = emptyLibrary;
+  $('first-import').hidden = !emptyLibrary;
   renderSelection();
   syncVisibleSelection();
 
-  const previous = state.selected?.id;
-  const selected = response.results.find(record => record.id === previous) || response.results[0];
+  const selected = (!catalogOnly && state.results.get(state.selected?.id)) || response.results[0];
   if (selected) {
-    if (state.sequence === selectionAtStart || !state.selected) {
-      await select(selected);
-    } else {
-      document.querySelectorAll('#documents tr').forEach(row => {
-        const isSelected = row.dataset.id === state.selected.id;
-        row.classList.toggle('selected', isSelected);
-        row.setAttribute('aria-selected', String(isSelected));
-      });
-    }
+    await select(selected);
   } else {
     state.selected = null;
     state.sequence++;
     $('selected-record').hidden = true;
     $('no-selection').hidden = false;
   }
-  status(`${formatNumber(counts.active_documents)} 篇文献，${formatNumber(counts.analyses ?? counts.analyzed_documents)} 份分析记录`);
+  if (load === state.load) status(`本地文献库　${formatNumber(state.counts.active_documents)} 篇文献 · ${formatNumber(state.counts.pages)} 页原文`);
 }
+
+$('documents').addEventListener('change', event => {
+  const row = event.target.closest('tr');
+  if (row) setChecked(row.dataset.id, event.target.checked);
+});
+$('documents').addEventListener('click', event => {
+  const row = event.target.closest('tr');
+  if (!row || event.target.matches('input')) return;
+  if (event.target.closest('.select-cell')) row.querySelector('input').click();
+  else run(() => select(state.results.get(row.dataset.id)));
+});
+$('documents').addEventListener('keydown', event => {
+  const row = event.target.closest('tr');
+  if (!row || ![' ', 'ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) return;
+  event.preventDefault();
+  if (event.key === ' ') return row.querySelector('input').click();
+  const next = event.key === 'Enter' ? row : event.key === 'ArrowDown' ? row.nextElementSibling : row.previousElementSibling;
+  if (next) {
+    next.focus();
+    run(() => select(state.results.get(next.dataset.id)));
+  }
+});
 
 function renderBibliographic(record) {
   const fields = [
-    ['题名', record.title],
     ['作者', (record.authors || []).length ? record.authors.join('、') : '未记录'],
     ['年份', record.year ? String(record.year) : '未记录'],
     ['出版载体', record.venue || '未记录'],
-    ['数字对象标识符', record.doi || '未记录'],
+    ['DOI', record.doi || '未记录'],
     ['版本', versionNames[record.version_type] || record.version_type || '未确认'],
   ];
   const list = $('bibliographic');
@@ -612,7 +640,6 @@ function renderBibliographic(record) {
   }
   $('abstract').textContent = record.abstract || '未记录摘要。';
   $('abstract').classList.toggle('is-empty', !record.abstract);
-  $('metadata').textContent = JSON.stringify(record.metadata, null, 2);
 }
 
 function analysisDate(value) {
@@ -632,6 +659,7 @@ function renderKnowledge(analyses) {
   for (const analysis of analyses) {
     const content = analysis.content && typeof analysis.content === 'object' ? analysis.content : {};
     const record = element('article', undefined, 'analysis-record');
+    if (analysis.id === state.selected.analysisId) record.classList.add('matched');
     const byline = element('div', undefined, 'analysis-byline');
     byline.append(element('span', analysis.author || content.author || '未署名', 'analysis-author'));
     const date = analysisDate(analysis.created_at || content.generated_at_utc);
@@ -676,9 +704,7 @@ function renderKnowledge(analyses) {
         for (const page of pages) {
           const button = element('button', `原文，第 ${page} 页`, 'evidence-link');
           button.type = 'button';
-          button.addEventListener('click', () => run(async () => {
-            if (await evidence(page)) tab('evidence');
-          }));
+          button.addEventListener('click', () => tab('evidence', page));
           links.append(button);
         }
         section.append(links);
@@ -690,25 +716,45 @@ function renderKnowledge(analyses) {
 }
 
 async function evidence(page) {
-  const selected = state.selected;
-  const sequence = state.sequence;
-  if (!selected) return false;
-  const result = await api.database('read', { identifier: selected.id, first: page });
-  if (selected !== state.selected || sequence !== state.sequence) return false;
-  const source = result.pages[0];
+  const record = state.selected;
+  if (!record?.page_count || page < 1 || page > record.page_count || !Number.isInteger(page)) return;
+  record.page = page;
+  $('page-prev').disabled = page === 1;
+  $('page-next').disabled = page === record.page_count;
+  $('page-number').value = page;
   const container = $('evidence-content');
+  container.replaceChildren(element('p', '正在读取原文…', 'panel-note'));
+  let result;
+  try {
+    result = await api.database('read', { identifier: record.id, first: page });
+  } catch (error) {
+    if (state.selected === record && record.page === page) {
+      record.page = null;
+      container.replaceChildren(element('p', localizeError(error), 'panel-note'));
+    }
+    return;
+  }
+  if (state.selected !== record || record.page !== page) return;
+  const source = result.pages[0];
   container.replaceChildren(
     element('div', source.evidence_id, 'evidence-label'),
-    element('div', `物理页 ${source.number}，${textSource(source.text_source)}`, 'evidence-source'),
+    element('div', textSource(source.text_source), 'evidence-source'),
   );
   if (source.low_text) {
-    container.append(element('p', '本页可提取文字较少。使用关键结论前，请打开 PDF 核对原始页面。', 'low-text'));
+    container.append(element('p', '本页提取的文字较少，请打开 PDF 核对原文。', 'low-text'));
   }
-  container.append(element('pre', source.text, 'page-text'));
-  return true;
+  const text = element('pre', source.text, 'page-text');
+  container.append(text);
+  const first = highlight(text, 'page');
+  const panel = $('evidence');
+  panel.scrollTop = 0;
+  if (first && !panel.hidden) {
+    const top = first.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+    if (top > panel.clientHeight - 40) panel.scrollTop = top - panel.clientHeight / 2;
+  }
 }
 
-function tab(name) {
+function tab(name, page) {
   document.querySelectorAll('.tab').forEach(button => {
     const selected = button.dataset.tab === name;
     button.classList.toggle('selected', selected);
@@ -716,68 +762,111 @@ function tab(name) {
     button.tabIndex = selected ? 0 : -1;
   });
   document.querySelectorAll('.tab-panel').forEach(panel => { panel.hidden = panel.id !== name; });
+  const record = state.selected;
+  if (!record) return;
+  if (name === 'evidence' && (page || !record.page)) run(() => evidence(page || 1));
+  if (name === 'knowledge' && !record.analyses) run(async () => {
+    const result = await api.database('get', { identifier: record.id, fields: ['id'] });
+    if (state.selected !== record) return;
+    record.analyses = result.analyses;
+    renderKnowledge(record.analyses);
+    highlight($('knowledge-content'), 'analysis');
+    $('knowledge').querySelector('.matched')?.scrollIntoView({ block: 'start' });
+  });
 }
+
+document.querySelector('.metadata-disclosure').addEventListener('toggle', event => {
+  const record = state.selected;
+  if (!record || !event.target.open || record.metadata) return;
+  run(async () => {
+    const result = await api.database('get', { identifier: record.id, fields: ['metadata'], include_analysis: false });
+    if (record !== state.selected) return;
+    record.metadata = result.metadata;
+    $('metadata').textContent = JSON.stringify(record.metadata, null, 2);
+  });
+});
 
 async function select(hit) {
   const sequence = ++state.sequence;
-  const record = await api.database('get', { identifier: hit.id });
+  for (const row of $('documents').rows) {
+    const active = row.dataset.id === hit.id;
+    row.tabIndex = active ? 0 : -1;
+    row.classList.toggle('selected', active);
+    row.setAttribute('aria-selected', String(active));
+    if (active) row.scrollIntoView({ block: 'nearest' });
+  }
+  const record = await api.database('get', {
+    identifier: hit.id, include_analysis: false,
+    fields: ['title', 'authors', 'year', 'venue', 'doi', 'version_type', 'page_count', 'analysis_count', 'revision', 'file_path', 'abstract'],
+  });
   if (sequence !== state.sequence) return;
   state.selected = record;
-
+  record.analysisId = hit.analysis_id;
   $('selected-record').hidden = false;
   $('no-selection').hidden = true;
   $('detail-title').textContent = record.title;
   $('detail-title').title = record.title;
   $('document-id').textContent = record.id;
   $('record-meta').textContent = buildMeta(record);
-  const analysisCount = record.analysis_count ?? (record.analyses || []).length;
-  $('coverage').textContent = `${record.page_count} 页原文，记录版本 ${record.revision}，${analysisCount ? `${analysisCount} 份分析记录` : '暂无分析记录'}`;
+  $('record-meta').title = $('record-meta').textContent;
+  $('coverage').textContent = `${record.page_count} 页原文 · ${record.analysis_count ? `${record.analysis_count} 份分析` : '待分析'} · 修订 ${record.revision}`;
   $('open-pdf').disabled = !record.file_path;
   $('open-pdf').title = record.file_path ? '使用系统默认程序打开 PDF' : '没有可打开的 PDF 文件';
   $('reveal').disabled = !record.file_path;
   $('reveal').title = record.file_path ? '在文件管理器中显示 PDF' : '没有可显示的 PDF 文件';
-
+  $('page-nav').hidden = !record.page_count;
+  $('page-total').textContent = record.page_count;
+  $('page-number').max = record.page_count;
+  $('evidence-content').replaceChildren(element('p', '这篇文献没有可阅读的原文页。', 'panel-note'));
+  $('knowledge-content').replaceChildren(element('p', '正在读取分析…', 'panel-note'));
+  document.querySelector('.metadata-disclosure').open = false;
+  $('metadata').textContent = '';
+  for (const panel of document.querySelectorAll('.tab-panel')) panel.scrollTop = 0;
+  CSS.highlights.delete('analysis');
+  CSS.highlights.delete('page');
   renderBibliographic(record);
-  renderKnowledge(record.analyses || []);
-  document.querySelectorAll('#documents tr').forEach(row => {
-    const selected = row.dataset.id === record.id;
-    row.classList.toggle('selected', selected);
-    row.setAttribute('aria-selected', String(selected));
-  });
-  const selectedRow = [...document.querySelectorAll('#documents tr')].find(row => row.dataset.id === record.id);
-  selectedRow?.scrollIntoView({ block: 'nearest' });
-
-  const recordView = $('selected-record');
-  recordView.classList.remove('is-changing');
-  void recordView.offsetWidth;
-  recordView.classList.add('is-changing');
-
-  $('evidence-content').replaceChildren(element('p', '选择分析记录中的原文出处，或在检索结果中查看命中的原文页。', 'panel-note'));
-  if (hit.page) {
-    await evidence(hit.page);
-    if (sequence === state.sequence) tab('evidence');
-  } else {
-    tab('information');
-  }
+  highlight($('information'), 'info');
+  tab(hit.page ? 'evidence' : hit.match_source === 'analysis' ? 'knowledge' : 'information', hit.page);
 }
+
+$('page-prev').addEventListener('click', () => run(() => evidence(Number($('page-number').value) - 1)));
+$('page-next').addEventListener('click', () => run(() => evidence(Number($('page-number').value) + 1)));
+$('page-nav').addEventListener('submit', event => {
+  event.preventDefault();
+  run(() => evidence(Number($('page-number').value)));
+});
+$('copy-bib').addEventListener('click', () => run(async () => {
+  if (!state.selected) return;
+  await api.copyReference(state.selected.id);
+  status('已复制 BibTeX 引用。');
+}));
+$('export-bib').addEventListener('click', () => run(async () => {
+  const identifiers = [...state.checked];
+  if (identifiers.length && await api.exportReferences(identifiers)) status(`已导出 ${identifiers.length} 条 BibTeX 引用。`);
+}));
 
 function setScope(scope) {
   state.scope = scope;
-  renderScope();
+  if (!$('query').value.trim()) {
+    renderScope();
+    $('prefer-evidence').disabled = scope !== 'all';
+    $('query').focus();
+    return;
+  }
   state.offset = 0;
-  run(refresh);
+  run(() => refresh(true));
 }
 
 function clearSearch() {
   $('query').value = '';
   $('clear-query').hidden = true;
   state.offset = 0;
-  run(refresh);
+  run(() => refresh(true));
   $('query').focus();
 }
 
-async function importDocuments() {
-  const result = await api.importDocuments();
+async function importDocuments(files) {
+  const result = await api.importDocuments(files);
   if (!result) return;
   await refresh();
   const parts = ['新增 ' + result.imported + ' 篇'];
@@ -787,7 +876,24 @@ async function importDocuments() {
   status(parts.join('；'), result.errors.length > 0);
 }
 
-$('import').addEventListener('click', () => run(importDocuments));
+for (const id of ['import', 'first-import']) $(id).addEventListener('click', () => run(importDocuments));
+document.addEventListener('dragover', event => {
+  event.preventDefault();
+  if (!document.querySelector('dialog[open]') && event.dataTransfer.types.includes('Files')) {
+    document.body.classList.add('dropping');
+  }
+});
+document.addEventListener('dragleave', event => {
+  if (!event.relatedTarget) document.body.classList.remove('dropping');
+});
+document.addEventListener('drop', event => {
+  event.preventDefault();
+  document.body.classList.remove('dropping');
+  if (document.querySelector('dialog[open]')) return;
+  const files = [...event.dataTransfer.files];
+  if (!files.length || files.some(file => !/\.pdf$/i.test(file.name))) return status('请只拖入 PDF 文件。', true);
+  run(() => importDocuments(files));
+});
 $('share').addEventListener('click', () => run(openShareDialog));
 $('export-all').addEventListener('click', () => run(exportAll));
 $('select-all').addEventListener('click', () => run(selectAllResults));
@@ -833,40 +939,59 @@ $('update-download').addEventListener('click', () => run(downloadUpdatePackage))
 $('previous').addEventListener('click', () => {
   if (state.offset === 0) return;
   state.offset = Math.max(0, state.offset - pageSize);
-  run(refresh);
+  run(() => refresh(true));
 });
 $('next').addEventListener('click', () => {
   if (state.next === null) return;
   state.offset = state.next;
-  run(refresh);
+  run(() => refresh(true));
 });
-$('query').addEventListener('input', () => {
+function searchNow() {
+  state.offset = 0;
+  run(() => refresh(true));
+}
+function scheduleSearch(event) {
   clearTimeout(searchTimer);
+  state.load++;
   $('clear-query').hidden = !$('query').value.trim();
-  searchTimer = setTimeout(() => {
-    state.offset = 0;
-    run(refresh);
-  }, 250);
-});
+  if (!event.isComposing) searchTimer = setTimeout(searchNow, 160);
+}
+$('query').addEventListener('input', scheduleSearch);
+$('query').addEventListener('compositionend', scheduleSearch);
 $('query').addEventListener('keydown', event => {
+  if (event.isComposing) return;
+  if (event.key === 'Enter') searchNow();
+  if (event.key === 'ArrowDown') {
+    event.preventDefault();
+    $('documents').querySelector('.selected')?.focus();
+  }
   if (event.key !== 'Escape') return;
+  event.preventDefault();
   if ($('query').value) clearSearch();
   else $('query').blur();
 });
+$('filter').addEventListener('click', () => {
+  $('filters').hidden = !$('filters').hidden;
+  $('filter').setAttribute('aria-expanded', String(!$('filters').hidden));
+});
 $('clear-query').addEventListener('click', clearSearch);
-$('clear-search').addEventListener('click', () => {
-  $('recent').value = '';
-  $('without-analysis').checked = false;
+function switchView(view) {
+  state.scope = 'all';
+  $('recent').value = view === 'recent' ? '7' : '';
+  $('without-analysis').checked = view === 'pending';
   $('search-field').value = '';
   $('query-mode').value = 'expanded';
   $('prefer-evidence').checked = false;
   clearSearch();
+}
+$('clear-search').addEventListener('click', () => switchView('all'));
+document.querySelectorAll('[data-view]').forEach(button => {
+  button.addEventListener('click', () => switchView(button.dataset.view));
 });
 for (const id of ['query-mode', 'search-field', 'prefer-evidence', 'recent', 'without-analysis']) {
   $(id).addEventListener('change', () => {
     if ($('search-field').value && $('query-mode').value === 'expanded') $('query-mode').value = 'literal';
-    state.offset = 0;
-    run(refresh);
+    searchNow();
   });
 }
 document.querySelectorAll('[data-scope]').forEach(button => {
@@ -939,7 +1064,7 @@ api.onShortcut(action => {
   else run(refresh);
 });
 document.addEventListener('keydown', event => {
-  if (!event.ctrlKey || event.key.toLowerCase() !== 'f') return;
+  if (!event.ctrlKey || !['f', 'k'].includes(event.key.toLowerCase()) || document.querySelector('dialog[open]')) return;
   event.preventDefault();
   $('query').focus();
   $('query').select();

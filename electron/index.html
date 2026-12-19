@@ -12,49 +12,28 @@
   <div class="app">
     <aside class="rail" aria-label="文献库">
       <header class="brand">
-        <svg class="brand-mark" viewBox="0 0 256 256" width="28" height="28" aria-hidden="true">
-          <defs>
-            <linearGradient id="pm-bg" x1="0.28" y1="0" x2="0.72" y2="1">
-              <stop offset="0%" stop-color="#2c2722"/>
-              <stop offset="100%" stop-color="#181512"/>
-            </linearGradient>
-            <linearGradient id="pm-ivory" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#fdfaf4"/>
-              <stop offset="100%" stop-color="#f1ebe0"/>
-            </linearGradient>
-            <linearGradient id="pm-dot" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#74b892"/>
-              <stop offset="100%" stop-color="#436b55"/>
-            </linearGradient>
-          </defs>
-          <path d="M 64 8 L 192 8 C 226.72 8 248 29.28 248 64 L 248 192 C 248 226.72 226.72 248 192 248 L 64 248 C 29.28 248 8 226.72 8 192 L 8 64 C 8 29.28 29.28 8 64 8 Z" fill="url(#pm-bg)"/>
-          <path class="brand-mark-rim" d="M 64 13 L 192 13 C 223.8 13 243 32.2 243 64 L 243 192 C 243 223.8 223.8 243 192 243 L 64 243 C 32.2 243 13 223.8 13 192 L 13 64 C 13 32.2 32.2 13 64 13 Z"/>
-          <g transform="translate(128 128) scale(1.06) translate(-128 -128)">
-            <g fill="url(#pm-ivory)">
-              <g transform="translate(128 128) scale(0.95) translate(-128 -128)">
-                <path fill-rule="evenodd" d="M34 73 H72 A33.5 33.5 0 0 1 72 140 H57 V181 H34 Z M57 93.5 V119.5 H71 A13 13 0 0 0 71 93.5 Z"/>
-                <path fill-rule="evenodd" d="M165 104 H186 V181 H165 V170.5 C159 178.5 150.5 182.5 140 182.5 C121.5 182.5 109 167 109 142.5 C109 118 121.5 102.5 140 102.5 C150.5 102.5 159 106.5 165 114.5 Z M147.5 121.5 C137 121.5 130.5 130 130.5 142.5 C130.5 155 137 163.5 147.5 163.5 C158 163.5 165 155 165 142.5 C165 130 158 121.5 147.5 121.5 Z"/>
-              </g>
-            </g>
-            <circle cx="206" cy="166.5" r="12" fill="url(#pm-dot)"/>
-          </g>
-        </svg>
+        <img class="brand-mark" src="../assets/icon.svg" alt="">
         <div class="brand-text">
           <h1>PaperMaster</h1>
           <p>本地科研文献库</p>
         </div>
       </header>
+      <button id="import" class="button primary" type="button" title="选择 PDF 文件（Ctrl+O）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>导入 PDF</button>
+      <nav class="rail-actions" aria-label="文献视图">
+        <button data-view="all" class="button" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h4v18H3zM10 3h4v18h-4zM17 4l4 16"/></svg>全部文献<span id="active-count"></span></button>
+        <button data-view="recent" class="button" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9 9 0 0 0-8 5M3 3v6h6M12 7v5l3 2"/></svg>近 7 天入库</button>
+        <button data-view="pending" class="button" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4H5v16h14v-9M10 14l1-4L19 2l3 3-8 8z"/></svg>待分析<span id="pending-count"></span></button>
+      </nav>
       <dl class="library-stats">
-        <div><dt>文献</dt><dd id="active-count">—</dd></div>
         <div><dt>分析记录</dt><dd id="analyzed-count">—</dd></div>
         <div><dt>原文页</dt><dd id="page-count">—</dd></div>
       </dl>
       <div class="rail-actions">
-        <button id="import" class="button primary" type="button">导入 PDF</button>
-        <button id="share" class="button" type="button">导入共享包</button>
-        <button id="export-all" class="button" type="button" title="导出全部活跃文献的共享包">导出全部</button>
-        <button id="agent-skill" class="button" type="button">Agent 技能</button>
-        <button id="refresh" class="button" type="button" title="刷新数据库（F5）">刷新</button>
+        <span class="rail-label">文献管理</span>
+        <button id="share" class="button" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14v6h18v-6M12 3v12m-5-5 5 5 5-5"/></svg>导入共享包</button>
+        <button id="export-all" class="button" type="button" title="导出全部活跃文献的共享包"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14v6h18v-6M12 15V3M7 8l5-5 5 5"/></svg>导出全部文献</button>
+        <button id="agent-skill" class="button" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2 7 7 2-7 2-2 7-2-7-7-2 7-2zM19 16v6m-3-3h6"/></svg>Agent 技能</button>
+        <button id="refresh" class="button" type="button" title="刷新数据库（F5）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 0 1 17-3M20 3v6h-6M21 13a9 9 0 0 1-17 3M4 21v-6h6"/></svg>刷新<span>F5</span></button>
       </div>
       <div class="rail-footer">
         <div class="theme-row">
@@ -77,6 +56,7 @@
         <div class="search-field">
           <svg class="search-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><circle cx="8.5" cy="8.5" r="5.5"></circle><path d="m12.5 12.5 4 4"></path></svg>
           <input id="query" type="search" placeholder="检索题名、作者、摘要或原文" aria-label="检索文献">
+          <kbd>Ctrl K</kbd>
           <button id="clear-query" class="clear-query" type="button" aria-label="清除检索" hidden>清除</button>
         </div>
         <div class="search-options">
@@ -92,14 +72,14 @@
             <option value="phrase">连续短语</option>
           </select>
           <label class="literal"><input id="prefer-evidence" type="checkbox">原文优先</label>
-          <span id="search-note"></span>
+          <button id="filter" type="button" class="button quiet" aria-expanded="false" aria-controls="filters"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h10m4 0h4M3 18h4m4 0h10M13 4h4v4h-4zM7 16h4v4H7z"/></svg>筛选<span></span></button>
         </div>
-        <div class="catalog-filters">
+        <div class="catalog-filters" id="filters" hidden>
           <select id="search-field" aria-label="限定书目字段">
             <option value="">不限字段</option>
             <option value="title">题名</option>
             <option value="authors">作者</option>
-            <option value="doi">数字对象标识符</option>
+            <option value="doi">DOI</option>
             <option value="venue">出版载体</option>
             <option value="abstract">摘要</option>
           </select>
@@ -122,6 +102,7 @@
           <p id="view-description">按题名、作者、摘要与原文检索。</p>
         </div>
         <div class="catalog-heading-meta">
+          <span id="search-note"></span>
           <button id="select-all" class="button quiet select-all" type="button" title="选择当前视图的全部文献" disabled>全选</button>
           <span id="result-count">正在读取…</span>
         </div>
@@ -132,6 +113,7 @@
         <span class="selection-hint">共享包包含 PDF、书目、原文页和全部分析记录。</span>
         <div class="selection-actions">
           <button id="clear-selection" class="button quiet" type="button">清除选择</button>
+          <button id="export-bib" class="button" type="button">导出引用</button>
           <button id="export-selection" class="button primary" type="button">导出共享包</button>
         </div>
       </div>
@@ -146,8 +128,10 @@
           <tbody id="documents"></tbody>
         </table>
         <div id="empty" class="empty" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l5 5v13H6zM14 3v6h5M9 13h7m-7 4h5"/></svg>
           <h3>没有匹配的文献</h3>
           <p>调整检索词或检索范围后重试。</p>
+          <button id="first-import" class="button primary" type="button" hidden>选择 PDF</button>
           <button id="clear-search" class="button" type="button">清除检索与筛选</button>
         </div>
       </div>
@@ -163,19 +147,24 @@
 
     <aside class="reader" aria-label="文献详情">
       <div id="no-selection" class="reader-empty">
-        <h2>选择一篇文献</h2>
-        <p>从左侧目录选择文献，查看书目、分析记录和原文页。</p>
+        <h2>文献速览</h2>
+        <p>在目录中选择文献，即可查阅书目、分析和原文。</p>
+        <dl class="shortcuts">
+          <div><dt>检索文献</dt><dd><kbd>Ctrl K</kbd></dd></div>
+          <div><dt>切换文献</dt><dd><kbd>↑</kbd> <kbd>↓</kbd></dd></div>
+          <div><dt>导入 PDF</dt><dd><kbd>Ctrl O</kbd></dd></div>
+        </dl>
       </div>
 
       <div id="selected-record" hidden>
         <header class="reader-header">
-          <p class="folio">文献 <span id="document-id"></span></p>
+          <div class="folio">文献 <span id="document-id"></span><button id="copy-bib" type="button" class="button quiet" title="复制 BibTeX 引用"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9h11v12H9zM5 15H3V3h12v2"/></svg>复制引用</button></div>
           <h2 id="detail-title"></h2>
           <p id="record-meta" class="record-meta"></p>
           <p id="coverage" class="record-summary"></p>
           <div class="reader-actions">
             <button id="open-pdf" class="button primary" type="button">打开 PDF</button>
-            <button id="reveal" class="button" type="button">在文件夹中显示</button>
+            <button id="reveal" class="button" type="button">所在文件夹</button>
             <button id="export" class="button quiet" type="button" title="导出 BibTeX 参考文献">导出引用</button>
           </div>
         </header>
@@ -202,6 +191,11 @@
             <div id="knowledge-content"></div>
           </section>
           <section id="evidence" class="tab-panel" role="tabpanel" aria-labelledby="tab-evidence" hidden>
+            <form id="page-nav" hidden>
+              <button type="button" id="page-prev" class="button" aria-label="上一页原文"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+              <label>第 <input id="page-number" type="number" min="1" required aria-label="原文页码" title="输入页码后回车跳转"> / <span id="page-total"></span> 页</label>
+              <button type="button" id="page-next" class="button" aria-label="下一页原文"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+            </form>
             <div id="evidence-content"></div>
           </section>
         </div>
@@ -269,7 +263,7 @@
     <span id="status" role="status" aria-live="polite">正在连接本地数据库…</span>
     <div class="statusbar-right">
       <button id="update-badge" class="update-badge" type="button" hidden></button>
-      <span class="status-hint">F5 刷新</span>
+      <span class="status-hint">Ctrl K 检索　↑ ↓ 切换文献</span>
     </div>
   </footer>
 </body>

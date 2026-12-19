@@ -2,7 +2,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
-const { Readable } = require('node:stream');
+const { pipeline } = require('node:stream/promises');
 
 const DEFAULT_REPOSITORY = 'wyz0903/PaperMaster';
 const VERSION_PATTERN = /^[vV]?(\d+(?:\.\d+)*)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
@@ -59,7 +59,7 @@ function normalizeVersion(value) {
 function isAllowedGitHubUrl(rawUrl) {
   try {
     const parsed = new URL(rawUrl);
-    if (parsed.protocol !== 'https:') return false;
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port) return false;
     const host = parsed.hostname.toLowerCase();
     return host === 'github.com' || host === 'api.github.com' || host.endsWith('.githubusercontent.com');
   } catch {
@@ -74,6 +74,7 @@ function selectReleaseAssets(rawAssets) {
       name: item.name,
       downloadUrl: item.browser_download_url,
       size: Number(item.size || 0),
+      sha256: /^sha256:[a-f0-9]{64}$/i.test(item.digest) ? item.digest.slice(7).toLowerCase() : null,
     }));
   const packageAsset = assets.find(asset => /setup.*\.exe$/i.test(asset.name))
     || assets.find(asset => /win.*x64.*\.exe$/i.test(asset.name))
@@ -129,28 +130,19 @@ function parseReleasePayload(payload, currentVersion, repo = DEFAULT_REPOSITORY)
   };
 }
 
-async function fetchWithTimeout(fetchImpl, url, options, timeoutMs) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetchImpl(url, { ...options, signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 async function checkForUpdates({ currentVersion, repo = DEFAULT_REPOSITORY, timeoutMs = 8000, fetchImpl = fetch }) {
   const url = `https://api.github.com/repos/${repo}/releases/latest`;
   let response;
   try {
-    response = await fetchWithTimeout(fetchImpl, url, {
+    response = await fetchImpl(url, {
+      signal: AbortSignal.timeout(timeoutMs),
       headers: {
         'User-Agent': `PaperMaster/${currentVersion}`,
         Accept: 'application/vnd.github+json',
       },
-    }, timeoutMs);
+    });
   } catch (error) {
-    if (error && error.name === 'AbortError') {
+    if (['AbortError', 'TimeoutError'].includes(error?.name)) {
       throw new Error('检查更新超时，请检查网络连接或代理设置。');
     }
     throw new Error('无法连接 GitHub 检查更新，请检查网络连接或代理设置。');
@@ -175,7 +167,7 @@ async function checkForUpdates({ currentVersion, repo = DEFAULT_REPOSITORY, time
 
 function safeAssetName(name) {
   const base = path.basename(String(name || ''));
-  if (!base || base !== name || base === '.' || base === '..') {
+  if (base !== name || !/^PaperMaster-[\w.-]+\.(exe|zip)$/i.test(base)) {
     throw new Error('更新包文件名无效。');
   }
   return base;
@@ -198,54 +190,37 @@ async function downloadAndVerifyAsset({
   const partPath = path.join(downloadsDir, `${fileName}.${process.pid}.${Date.now()}.part`);
   const headers = { 'User-Agent': `PaperMaster/${currentVersion}` };
 
-  let response;
-  try {
-    response = await fetchImpl(packageAsset.downloadUrl, { headers });
-  } catch {
-    throw new Error('下载更新包失败，请检查网络连接或代理设置。');
+  let expected = packageAsset.sha256;
+  if (checksumAsset) {
+    if (!isAllowedGitHubUrl(checksumAsset.downloadUrl)) throw new Error('校验文件地址无效。');
+    const sums = await fetchImpl(checksumAsset.downloadUrl, { headers, signal: AbortSignal.timeout(15000) });
+    const entry = sums.ok && parseChecksumFile(await sums.text(), fileName);
+    if (!entry || (expected && entry !== expected)) throw new Error('无法核对安装包的 SHA-256，请前往发布页检查。');
+    expected = entry;
   }
-  if (!response.ok || !response.body) {
-    throw new Error(`下载更新包失败（状态码 ${response.status}）。`);
-  }
-
-  const total = Number(response.headers?.get?.('content-length') || packageAsset.size || 0);
-  const hash = crypto.createHash('sha256');
-  let received = 0;
-
+  if (!expected) throw new Error('当前版本缺少 SHA-256 校验信息，请前往发布页查看。');
+  const signal = AbortSignal.timeout(15 * 60 * 1000);
   try {
-    const writer = fs.createWriteStream(partPath);
-    const reader = Readable.fromWeb(response.body);
-    await new Promise((resolve, reject) => {
-      reader.on('data', chunk => {
-        const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-        hash.update(buffer);
-        received += buffer.length;
-        if (onProgress) onProgress({ received, total });
-      });
-      reader.on('error', reject);
-      writer.on('error', reject);
-      writer.on('finish', resolve);
-      reader.pipe(writer);
-    });
-
-    const sha256 = hash.digest('hex');
-    let verified = false;
-    if (checksumAsset && isAllowedGitHubUrl(checksumAsset.downloadUrl)) {
-      const checksumResponse = await fetchWithTimeout(fetchImpl, checksumAsset.downloadUrl, { headers }, 15000);
-      if (checksumResponse.ok) {
-        const expected = parseChecksumFile(await checksumResponse.text(), fileName);
-        if (expected) {
-          if (expected !== sha256) {
-            throw new Error('更新包 SHA-256 校验失败，已删除损坏文件。');
-          }
-          verified = true;
-        }
+    const response = await fetchImpl(packageAsset.downloadUrl, { headers, signal });
+    if (!response.ok || !response.body) throw new Error(`下载更新包失败（状态码 ${response.status}）。`);
+    const total = packageAsset.size || Number(response.headers?.get?.('content-length')) || 0;
+    const hash = crypto.createHash('sha256');
+    let received = 0;
+    await pipeline(response.body, async function* (input) {
+      for await (const chunk of input) {
+        received += chunk.length;
+        if (total && received > total) throw new Error('安装包大小与发布信息不符。');
+        hash.update(chunk);
+        onProgress?.({ received, total });
+        yield chunk;
       }
+    }, fs.createWriteStream(partPath, { flags: 'wx' }), { signal });
+    const sha256 = hash.digest('hex');
+    if (sha256 !== expected || (total && received !== total)) {
+      throw new Error('更新包 SHA-256 校验失败，已删除损坏文件。');
     }
-
-    await fsp.rm(finalPath, { force: true }).catch(() => {});
     await fsp.rename(partPath, finalPath);
-    return { filePath: finalPath, fileName, sha256, verified };
+    return { filePath: finalPath, fileName, sha256, verified: true };
   } catch (error) {
     await fsp.rm(partPath, { force: true }).catch(() => {});
     throw error;

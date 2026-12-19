@@ -137,7 +137,8 @@ def main():
         library = Library(args.library)
         if command == "bridge":
             from .bridge import serve
-            serve(library)
+            with library.session():
+                serve(library)
             return
         if command == "stats":
             value = library.stats()

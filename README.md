@@ -2,9 +2,13 @@
 
 PaperMaster stores papers, physical pages, and authored analyses in one local library. Research agents use the command line across projects. The Simplified Chinese Electron application supports search, evidence inspection, import, citations, and sharing.
 
-## Release 0.10.0
+## Desktop workflow
 
-Published on GitHub at [wyz0903/PaperMaster](https://github.com/wyz0903/PaperMaster) under the MIT License. Unified the Master Series Cool Slate Studio visual design language with Botanical Pine accents and full **Light / Dark / Follow System** theme switching, and migrated Windows distribution to a standard local NSIS installer (`PaperMaster-0.10.0-win-x64-setup.exe`) that preserves the local literature library across upgrades and uninstalls. Research agents can query GitHub Releases on demand with `papermaster check-update` or `papermaster doctor --check-update` while keeping default library commands offline. The desktop application provides **帮助 → 检查更新…** and a silent startup update check, with direct installer download, Secure Hash Algorithm 256 (SHA-256) verification against `SHA256SUMS.txt`, and Explorer reveal.
+Drop PDFs into the window or press **Ctrl+O**. Use **Ctrl+K** to search the catalog, original pages or analyses. Choose a scope before or after entering a query. **Enter** searches immediately, **↓** enters the results, **↑ / ↓** changes papers and **Space** toggles a selection.
+
+A full-text result opens the matching physical page. Follow a reference from an analysis or enter a page number to inspect nearby evidence. The desktop loads analyses and complete metadata on demand. Copy a single BibTeX entry or export a selection in one file. Press **F5** to include changes made by another client.
+
+Select **帮助 → 检查更新** to check for updates. The installer download requires a matching SHA-256 digest. Agents can run `papermaster check-update` or `papermaster doctor --check-update` while normal library operations stay offline.
 
 The bundled skill covers research requests such as identifying prior work, checking novelty, and finding evidence for citations. The desktop installation guide includes a prompt to test automatic selection.
 
@@ -36,7 +40,7 @@ Choose new or empty directories for snapshots and restores. A snapshot contains 
 
 ## Run
 
-Download and run the Windows x64 installer (`PaperMaster-0.10.0-win-x64-setup.exe`) from GitHub Releases (supports custom installation directory; defaults to per-user `%LOCALAPPDATA%\Programs\PaperMaster` and preserves your local library on upgrades). The Help menu provides the bundled agent skill, installation commands for Codex and Claude Code, and in-app update checking.
+Download and run the [Windows x64 installer](https://github.com/wyz0903/PaperMaster/releases/latest) (supports custom installation directory; defaults to per-user `%LOCALAPPDATA%\Programs\PaperMaster` and preserves your local library on upgrades). The Help menu provides the bundled agent skill, installation commands for Codex and Claude Code, and in-app update checking.
 
 ## Library
 
@@ -71,4 +75,4 @@ node --test tests\backend.test.cjs tests\updates.test.cjs
 
 The Electron main process uses a local JSON-lines connection to the same Python operations exposed to agents. The renderer uses context isolation and sandboxing; the preload interface exposes the bounded database and file operations. The application runs locally over standard input/output and local files.
 
-`packaging/backend.spec` packages the database executable. `packaging/package-electron.cjs` packages the Electron application and includes that executable. `packaging/build_skill.py` builds the portable skill package. Upstream dependency licenses retain their respective terms.
+`packaging/backend.spec` packages the database executable. `npm run package` creates the Windows installer with the executable and skill included. `packaging/build_skill.py` builds the portable skill package. Upstream dependency licenses retain their respective terms.

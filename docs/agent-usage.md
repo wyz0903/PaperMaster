@@ -19,7 +19,7 @@ Keep leading zeros in document identifiers. Start with the fields needed for the
 
 For `list` and `search`, combine these options as needed.
 
-- `--ids-only` returns identifier strings in `results`. Use this in place of `--fields` for selection.
+- `--ids-only` returns identifier strings in `results`. Use it instead of `--fields` for selection. A search can return up to 2,000 identifiers or 200 records per request.
 - `--recent 7` selects the last seven days by import time. Lists show newest first. Searches retain relevance order.
 - `--without-analysis` selects records with zero stored analyses.
 - `--limit N --offset N` selects a page. The filtered count is `total`. Continue with `next_offset` until null.

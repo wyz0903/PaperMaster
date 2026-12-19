@@ -1,9 +1,11 @@
 {
   "name": "papermaster",
   "productName": "PaperMaster",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "An agent-oriented literature database",
   "author": "PaperMaster",
+  "license": "MIT",
+  "repository": "github:wyz0903/PaperMaster",
   "private": true,
   "main": "electron/main.cjs",
   "scripts": {
@@ -13,12 +15,16 @@
   "build": {
     "appId": "io.papermaster.app",
     "productName": "PaperMaster",
+    "compression": "maximum",
+    "electronLanguages": ["zh-CN", "en-US"],
     "directories": {
       "output": "release"
     },
     "files": [
       "electron/**/*",
-      "assets/**/*",
+      "assets/icon.ico",
+      "assets/icon.svg",
+      "LICENSE",
       "package.json"
     ],
     "extraResources": [
@@ -59,7 +65,6 @@
     }
   },
   "devDependencies": {
-    "@electron/packager": "20.3.0",
     "electron": "45.0.0",
     "electron-builder": "^26.0.12"
   }

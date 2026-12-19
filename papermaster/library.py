@@ -80,14 +80,45 @@ def title_key(value):
     return "".join(c for c in normalize(value) if c.isalnum())
 
 
+WORDS = re.compile(r"[\u3400-\u9fff]+|[a-z0-9]+")
+
+
 def tokens(value):
+    words = WORDS.findall(normalize(value))
+    if value.isascii():
+        return " ".join(words)
     parts = []
-    for word in re.findall(r"[\u3400-\u9fff]+|[a-z0-9]+", normalize(value)):
-        if re.fullmatch(r"[\u3400-\u9fff]+", word):
-            parts.extend(word[i:i + 2] for i in range(max(1, len(word) - 1)))
+    for word in words:
+        if not word.isascii() and len(word) > 1:
+            parts.extend(word[i:i + 2] for i in range(len(word) - 1))
         else:
             parts.append(word)
     return " ".join(parts)
+
+
+def search_expression(db, query, needle, expand, phrase):
+    remaining = normalize(query)
+    expanded, clauses = [], []
+    groups = []
+    if expand:
+        row = db.execute("SELECT value FROM settings WHERE key='term_groups'").fetchone()
+        if row:
+            groups = json.loads(row[0])
+    alternatives = sorted(((term, group) for group in groups for term in group), key=lambda item: len(item[0]), reverse=True)
+    for term, group in alternatives:
+        pattern = re.escape(normalize(term))
+        if re.fullmatch(r"[\x00-\x7f]+", term):
+            pattern = r"(?<!\w)" + pattern + r"(?!\w)"
+        if re.search(pattern, remaining):
+            phrases = [phrase_text for phrase_text in map(tokens, group) if phrase_text]
+            if not phrases:
+                continue
+            clauses.append("(" + " OR ".join(f'"{value}"' for value in phrases) + ")")
+            expanded.extend(group)
+            remaining = re.sub(pattern, " ", remaining)
+    clauses.extend(f'"{word}"' for word in (tokens(remaining) if expanded else needle).split())
+    expression = f'"{needle}"' if phrase else " AND ".join(clauses)
+    return expression, expanded
 
 
 def doi_key(value):
@@ -217,6 +248,7 @@ def document_filter(status, recent, without_analysis):
 
 class Library:
     def __init__(self, root=None, *, read_only=False):
+        self._session = None
         self.root = Path(root or os.environ.get("PAPERMASTER_LIBRARY") or Path.home() / "PaperMasterLibrary").resolve()
         self.database = self.root / "library.sqlite3"
         self.read_only = read_only
@@ -259,6 +291,7 @@ class Library:
                 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
                 CREATE INDEX IF NOT EXISTS documents_title_key ON documents(title_key);
                 CREATE INDEX IF NOT EXISTS documents_doi ON documents(doi);
+                CREATE INDEX IF NOT EXISTS documents_catalog ON documents(status, length(id), id);
             """)
             self._migrate(db)
 
@@ -323,7 +356,21 @@ class Library:
             db.execute("PRAGMA foreign_keys=ON")
 
     @contextmanager
+    def session(self):
+        """Reuse a connection for sequential desktop requests, never a transaction."""
+        with self.connect() as db:
+            self._session = db
+            try:
+                yield
+            finally:
+                self._session = None
+
+    @contextmanager
     def connect(self):
+        if self._session is not None and not self._session.in_transaction:
+            with self._session as db:
+                yield db
+            return
         if self.read_only:
             db = sqlite3.connect(self.database.as_uri() + "?mode=ro", uri=True, timeout=30)
         else:
@@ -351,6 +398,11 @@ class Library:
         if not identifiers:
             return {}
         columns = record_columns(fields)
+        if len(identifiers) > 900:
+            records = {}
+            for start in range(0, len(identifiers), 900):
+                records.update(self._records(db, identifiers[start:start + 900], fields, include_analysis))
+            return records
         placeholders = ",".join("?" for _ in identifiers)
         rows = db.execute(f"SELECT {columns} FROM documents d WHERE d.id IN ({placeholders})", identifiers)
         records = {row["id"]: self._record(row) for row in rows}
@@ -420,18 +472,20 @@ class Library:
                 errors.append({"id": identifier, "error": str(error)})
         return {"verified": verified, "analyses": analyses, "errors": errors}
 
-    def _index(self, db, identifier):
+    def _index(self, db, identifier, *, fresh=False):
         row = db.execute("SELECT * FROM documents WHERE id=?", (identifier,)).fetchone()
         record = self._record(row)
         analyses = db.execute("SELECT id,content FROM analyses WHERE document_id=?", (identifier,)).fetchall()
-        db.execute("DELETE FROM metadata_fts WHERE document_id=?", (identifier,))
+        if not fresh:
+            db.execute("DELETE FROM metadata_fts WHERE document_id=?", (identifier,))
+            db.execute("DELETE FROM analysis_fts WHERE document_id=?", (identifier,))
         text = metadata_text(record, bool(analyses))
         db.execute("INSERT INTO metadata_fts VALUES (?,?)", (identifier, tokens(text)))
-        db.execute("DELETE FROM analysis_fts WHERE document_id=?", (identifier,))
         for analysis in analyses:
             analysis_content = analysis_text(json.loads(analysis["content"]))
             if analysis_content:
                 db.execute("INSERT INTO analysis_fts VALUES (?,?,?)", (identifier, analysis["id"], tokens(analysis_content)))
+        return len(analyses)
 
     def _change(self, db, identifier, action, detail):
         db.execute("INSERT INTO changes(document_id,action,detail,created_at) VALUES (?,?,?,?)",
@@ -447,12 +501,10 @@ class Library:
             pages = analyses = 0
             for row in rows:
                 try:
-                    self._index(db, row["id"])
-                    page_rows = db.execute("SELECT number,text FROM pages WHERE document_id=? ORDER BY number", (row["id"],)).fetchall()
-                    db.executemany("INSERT INTO page_fts VALUES (?,?,?)",
-                                   [(row["id"], page["number"], tokens(page["text"])) for page in page_rows])
-                    pages += len(page_rows)
-                    analyses += db.execute("SELECT count(*) FROM analyses WHERE document_id=?", (row["id"],)).fetchone()[0]
+                    analyses += self._index(db, row["id"], fresh=True)
+                    page_rows = db.execute("SELECT number,text FROM pages WHERE document_id=? ORDER BY number", (row["id"],))
+                    pages += db.executemany("INSERT INTO page_fts VALUES (?,?,?)",
+                        ((row["id"], number, tokens(text)) for number, text in page_rows)).rowcount
                 except (ValueError, TypeError, AttributeError, sqlite3.Error) as error:
                     raise ValueError(f"Reindex failed for document {row['id']}: {error}") from error
         return {"documents": len(rows), "pages": pages, "analyses": analyses}
@@ -481,11 +533,17 @@ class Library:
 
     def stats(self):
         with self.connect() as db:
-            return {"library": str(self.root), "active_documents": db.execute("SELECT count(*) FROM documents WHERE status='active'").fetchone()[0],
-                    "trashed_documents": db.execute("SELECT count(*) FROM documents WHERE status='trashed'").fetchone()[0],
-                    "pages": db.execute("SELECT count(*) FROM pages p JOIN documents d ON d.id=p.document_id WHERE d.status='active'").fetchone()[0],
-                    "analyzed_documents": db.execute("SELECT count(DISTINCT a.document_id) FROM analyses a JOIN documents d ON d.id=a.document_id WHERE d.status='active'").fetchone()[0],
-                    "analyses": db.execute("SELECT count(*) FROM analyses a JOIN documents d ON d.id=a.document_id WHERE d.status='active'").fetchone()[0]}
+            counts = db.execute("""SELECT
+                count(*) FILTER (WHERE status='active') AS active_documents,
+                count(*) FILTER (WHERE status='trashed') AS trashed_documents,
+                coalesce(sum((SELECT count(*) FROM pages WHERE document_id=d.id))
+                    FILTER (WHERE status='active'), 0) AS pages,
+                count(*) FILTER (WHERE status='active' AND EXISTS
+                    (SELECT 1 FROM analyses WHERE document_id=d.id)) AS analyzed_documents,
+                coalesce(sum((SELECT count(*) FROM analyses WHERE document_id=d.id))
+                    FILTER (WHERE status='active'), 0) AS analyses
+                FROM documents d""").fetchone()
+            return {"library": str(self.root), **counts}
 
     def list(self, status="active", limit=100, offset=0, *, fields=None, ids_only=False,
              recent=None, without_analysis=False):
@@ -515,53 +573,42 @@ class Library:
             raise ValueError("Offset must be nonnegative.")
         if scope not in {"all", "metadata", "fulltext", "analysis"}:
             raise ValueError("Scope must be all, metadata, fulltext, or analysis.")
-        if not tokens(query):
+        needle = tokens(query)
+        if not needle:
             return {"query": query, "scope": scope, "expanded_terms": [], "total": 0, "results": [], "next_offset": None}
-        remaining = normalize(query)
-        expanded, clauses = [], []
-        groups = []
-        if not (literal or phrase or field):
-            with self.connect() as db:
-                row = db.execute("SELECT value FROM settings WHERE key='term_groups'").fetchone()
-                if row:
-                    groups = json.loads(row[0])
-        alternatives = sorted(((term, group) for group in groups for term in group), key=lambda item: len(item[0]), reverse=True)
-        for term, group in alternatives:
-            pattern = re.escape(normalize(term))
-            if re.fullmatch(r"[\x00-\x7f]+", term):
-                pattern = r"(?<!\w)" + pattern + r"(?!\w)"
-            if re.search(pattern, remaining):
-                phrases = [tokens(value) for value in group if tokens(value)]
-                clauses.append("(" + " OR ".join(f'"{value}"' for value in phrases) + ")")
-                expanded.extend(group)
-                remaining = re.sub(pattern, " ", remaining)
-        clauses.extend(f'"{word}"' for word in tokens(remaining).split())
-        expression = f'"{tokens(query)}"' if phrase else " AND ".join(clauses)
-        tables = {"metadata": "metadata_fts", "fulltext": "page_fts", "analysis": "analysis_fts"}
-        limit = max(1, min(int(limit), 200))
-        sources, arguments = [], []
-        priority = {"metadata": 0, "fulltext": 1, "analysis": 1}
-        if rank == "evidence":
-            priority = {"fulltext": 0, "metadata": 1, "analysis": 2}
-        eligible = ""
-        if field:
-            eligible = f"""eligible AS MATERIALIZED (SELECT d.id FROM metadata_fts f
-                JOIN documents d ON d.id=f.document_id WHERE metadata_fts MATCH ? AND field_matches(d.{field})),"""
-            arguments.append(expression)
-            condition += " AND d.id IN (SELECT id FROM eligible)"
-        for kind, table in tables.items():
-            if scope not in {"all", kind}:
-                continue
-            page = "CAST(f.number AS INTEGER)" if kind == "fulltext" else "NULL"
-            analysis = "f.analysis_id" if kind == "analysis" else "NULL"
-            sources.append(f"""SELECT d.id, '{kind}' AS match_source, {page} AS page, {analysis} AS analysis_id,
-                bm25({table}) AS score, {priority[kind]} AS priority
-                FROM {table} f JOIN documents d ON d.id=f.document_id WHERE {table} MATCH ? AND {condition}""")
-            arguments.extend([expression, *params])
         with self.connect() as db:
             db.execute("BEGIN")
+            expression, expanded = search_expression(db, query, needle, not (literal or phrase or field), phrase)
+            tables = {"metadata": "metadata_fts", "fulltext": "page_fts", "analysis": "analysis_fts"}
+            limit = max(1, min(int(limit), 2000 if ids_only else 200))
+            sources, arguments = [], []
+            priority = {"metadata": 0, "fulltext": 1, "analysis": 1}
+            if rank == "evidence":
+                priority = {"fulltext": 0, "metadata": 1, "analysis": 2}
+            eligible = ""
             if field:
-                needle = tokens(query)
+                eligible = f"""eligible AS MATERIALIZED (SELECT d.id FROM metadata_fts f
+                    JOIN documents d ON d.id=f.document_id WHERE metadata_fts MATCH ? AND field_matches(d.{field})),"""
+                arguments.append(expression)
+                condition += " AND d.id IN (SELECT id FROM eligible)"
+            for kind, table in tables.items():
+                if scope not in {"all", kind}:
+                    continue
+                page = "CAST(f.number AS INTEGER)" if kind == "fulltext" else "NULL"
+                analysis = "f.analysis_id" if kind == "analysis" else "NULL"
+                sources.append(f"""SELECT d.id, '{kind}' AS match_source, {page} AS page, {analysis} AS analysis_id,
+                    bm25({table}) AS score, {priority[kind]} AS priority
+                    FROM {table} f JOIN documents d ON d.id=f.document_id WHERE {table} MATCH ? AND {condition}""")
+                arguments.extend([expression, *params])
+                # A metadata match always wins the default ranking, regardless of page score.
+                if kind == "metadata" and scope == "all" and rank == "default":
+                    eligible += f"bibliography AS MATERIALIZED ({sources[0]}),"
+                    sources[0] = "SELECT * FROM bibliography"
+                    if field:
+                        break
+                    condition += """ AND (SELECT count(*) FROM bibliography) < (SELECT count(*) FROM documents)
+                        AND f.document_id NOT IN (SELECT id FROM bibliography)"""
+            if field:
                 words = set(needle.split())
 
                 def field_matches(value):
@@ -622,13 +669,16 @@ class Library:
         return results
 
     def read(self, identifier, first=1, last=None):
-        document = self.get(identifier, include_analysis=False, fields=("title", "file_path", "page_count"))
         last = first if last is None else last
         if first < 1 or last < first or last - first >= 20:
             raise ValueError("Read between 1 and 20 consecutive physical pages.")
-        if last > document["page_count"]:
-            raise ValueError(f"Document has {document['page_count']} extracted pages.")
         with self.connect() as db:
+            db.execute("BEGIN")
+            document = self._records(db, [identifier], ("id", "title", "file_path", "page_count")).get(identifier)
+            if document is None:
+                raise ValueError(f"Unknown document: {identifier}")
+            if last > document["page_count"]:
+                raise ValueError(f"Document has {document['page_count']} extracted pages.")
             rows = db.execute("SELECT number,text,text_source FROM pages WHERE document_id=? AND number BETWEEN ? AND ? ORDER BY number", (identifier, first, last)).fetchall()
         return {"id": identifier, "title": document["title"], "file_path": document["file_path"],
                 "pages": [dict(row) | {"evidence_id": f"{identifier}:page:{row['number']}", "low_text": len(row["text"].strip()) < 80} for row in rows]}
@@ -673,7 +723,7 @@ class Library:
                 db.execute("INSERT INTO page_fts VALUES (?,?,?)", (identifier, number, tokens(text)))
             for analysis in analyses:
                 self._insert_analysis(db, identifier, analysis, analysis_origin, fingerprint)
-            self._index(db, identifier)
+            self._index(db, identifier, fresh=True)
             self._change(db, identifier, "import", {"source": record.get("source_path", "")})
         return {"id": identifier, "created": True}
 
@@ -997,12 +1047,15 @@ class Library:
 
     def export_bibtex(self, identifiers):
         entries = []
-        def escape(value):
-            return str(value).replace("\\", "\\textbackslash{} ").replace("{", "\\{").replace("}", "\\}").replace("&", "\\&").replace("%", "\\%")
-        for identifier in identifiers:
-            record = self.get(identifier, include_analysis=False)
+        escapes = str.maketrans({c: "\\" + c for c in "{}&%$#_"} |
+                                {"\\": r"\textbackslash{}", "~": r"\textasciitilde{}", "^": r"\textasciicircum{}"})
+        batch = self.get_many(identifiers, fields="title,authors,year,doi,venue")
+        if batch["errors"]:
+            raise ValueError(f"Unknown document: {batch['errors'][0]['id']}")
+        for record in batch["results"]:
+            identifier = record["id"]
             fields = {"title": record["title"], "author": " and ".join(record["authors"]), "year": record["year"], "doi": record["doi"], "journal": record["venue"]}
-            body = ",\n".join(f"  {key} = {{{escape(value)}}}" for key, value in fields.items() if value)
+            body = ",\n".join(f"  {key} = {{{str(value).translate(escapes)}}}" for key, value in fields.items() if value)
             entries.append(f"@article{{{identifier},\n{body}\n}}")
         return "\n\n".join(entries) + "\n"
 
