@@ -44,6 +44,10 @@ def parser():
     listing = commands.add_parser("list", help="List records and revisions")
     listing.add_argument("--status", choices=["active", "trashed"], default="active")
     listing.add_argument("--limit", type=int, default=100)
+    discover = commands.add_parser("discover", help="Explore analogies through constraints and intermediate papers")
+    discover.add_argument("query", nargs="?", default="")
+    discover.add_argument("--seed", help="Active document identifier to start from")
+    discover.add_argument("--limit", type=int, default=20)
     search = commands.add_parser("search", help="Rank matching papers and return excerpts")
     search.add_argument("query")
     search.add_argument("--scope", choices=["all", "metadata", "fulltext", "analysis"], default="all")
@@ -157,6 +161,8 @@ def main():
         elif command == "list":
             value = library.list(args.status, args.limit, args.offset, fields=args.fields, ids_only=args.ids_only,
                                  recent=args.recent, without_analysis=args.without_analysis)
+        elif command == "discover":
+            value = library.discover(args.query, seed=args.seed, limit=args.limit)
         elif command == "search":
             value = library.search(args.query, args.scope, args.limit, args.offset, args.literal, fields=args.fields,
                                    ids_only=args.ids_only, recent=args.recent, without_analysis=args.without_analysis,

@@ -87,7 +87,7 @@ function serializeUpdate(info) {
 
 const root = path.resolve(__dirname, '..');
 const page = pathToFileURL(path.join(__dirname, 'index.html')).href;
-const operations = new Set(['stats', 'list', 'search', 'get', 'read']);
+const operations = new Set(['stats', 'list', 'search', 'discover', 'get', 'read']);
 
 function agentExecutable() {
   return path.join(process.resourcesPath, 'papermaster-agent', 'papermaster-agent.exe');

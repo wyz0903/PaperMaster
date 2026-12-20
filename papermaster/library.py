@@ -364,6 +364,7 @@ class Library:
                 yield
             finally:
                 self._session = None
+                self._discovery = None
 
     @contextmanager
     def connect(self):
@@ -560,6 +561,21 @@ class Library:
                 WHERE {condition} ORDER BY {order} LIMIT ? OFFSET ?""", [*params, limit, offset])
             results = [row["id"] if ids_only else self._record(row) for row in rows]
         return {"total": total, "results": results, "next_offset": offset + limit if offset + limit < total else None}
+
+    def discover(self, query="", *, seed=None, limit=30, recent=None, without_analysis=False):
+        """Return leads to investigate independently of exact search ranking."""
+        from .discovery import discover
+        if not isinstance(query, str) or len(query) > 500 or (not query.strip() and not seed):
+            raise ValueError("Provide a research question up to 500 characters or a seed document.")
+        if seed is not None and not isinstance(seed, str):
+            raise ValueError("Provide a document identifier.")
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("Choose a discovery limit between 1 and 100.")
+        condition, params = document_filter("active", recent, without_analysis)
+        with self.connect() as db:
+            db.execute("BEGIN")
+            results = discover(self, db, query, seed, limit, condition, params)
+        return {"query": query, "seed": seed, "results": results, "total": len(results), "next_offset": None}
 
     def search(self, query, scope="all", limit=30, offset=0, literal=False, *, fields=None, ids_only=False,
                recent=None, without_analysis=False, phrase=False, field=None, rank="default"):

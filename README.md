@@ -14,6 +14,8 @@ Run the Windows x64 installer. It defaults to `%LOCALAPPDATA%\Programs\PaperMast
 
 Drop PDFs into the window or press **Ctrl+O**. Use **Ctrl+K** to search the catalog, original pages or analyses. Choose a scope before or after entering a query. **Enter** searches immediately, **↓** enters the results, **↑ / ↓** changes papers and **Space** toggles a selection.
 
+To explore a different approach, enter a research problem and choose **找思路**, or open a paper and choose **找相关论文**. The local ranking combines distinctive terms with bilingual groups for shared mechanisms and constraints. **间接关联** isolates leads connected through an intermediate paper. Select a lead and open its intermediate paper in the detail panel, then return to the same result. Discovery samples titles, abstracts, the first two pages and up to three recent analyses. Treat these connections as starting points and verify the original pages before citing them.
+
 A full-text result opens the matching physical page. Follow a reference from an analysis or enter a page number to inspect nearby evidence. The desktop loads analyses and complete metadata on demand. Copy a single BibTeX entry or export a selection in one file. Press **F5** to include changes made by another client.
 
 Select **帮助 → 检查更新** to check for updates. The installer download requires a matching SHA-256 digest. Agents can run `papermaster check-update` or `papermaster doctor --check-update` while normal library operations stay offline.

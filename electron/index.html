@@ -59,22 +59,32 @@
           <kbd>Ctrl K</kbd>
           <button id="clear-query" class="clear-query" type="button" aria-label="清除检索" hidden>清除</button>
         </div>
-        <div class="search-options">
+        <div id="explore-context" hidden>
+          <button id="return-search" class="button quiet" type="button">← 返回目录</button>
+          <strong id="explore-topic"></strong>
+          <div class="scope" id="lead-filter" aria-label="关联方式" hidden>
+            <button type="button" aria-pressed="true" class="selected" id="all-leads">全部线索</button>
+            <button type="button" aria-pressed="false" id="indirect">仅看间接关联</button>
+          </div>
+          <p id="explore-note" role="status"></p>
+        </div>
+        <div class="search-options" id="text-options">
           <div class="scope" role="group" aria-label="检索范围">
             <button type="button" data-scope="all" class="selected" aria-pressed="true">全部</button>
             <button type="button" data-scope="metadata" aria-pressed="false">书目</button>
             <button type="button" data-scope="fulltext" aria-pressed="false">原文</button>
             <button type="button" data-scope="analysis" aria-pressed="false">分析</button>
           </div>
+          <button type="button" class="button quiet" id="discover" title="按问题、约束或机制找启发，包含不同领域的论文">找思路</button>
+          <button id="filter" type="button" class="button quiet" aria-expanded="false" aria-controls="filters"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h10m4 0h4M3 18h4m4 0h10M13 4h4v4h-4zM7 16h4v4H7z"/></svg>筛选<span></span></button>
+        </div>
+        <div class="catalog-filters" id="filters" hidden>
           <select id="query-mode" aria-label="匹配方式">
             <option value="expanded">术语扩展</option>
             <option value="literal">按词匹配</option>
             <option value="phrase">连续短语</option>
           </select>
           <label class="literal"><input id="prefer-evidence" type="checkbox">原文优先</label>
-          <button id="filter" type="button" class="button quiet" aria-expanded="false" aria-controls="filters"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h10m4 0h4M3 18h4m4 0h10M13 4h4v4h-4zM7 16h4v4H7z"/></svg>筛选<span></span></button>
-        </div>
-        <div class="catalog-filters" id="filters" hidden>
           <select id="search-field" aria-label="限定书目字段">
             <option value="">不限字段</option>
             <option value="title">题名</option>
@@ -159,11 +169,13 @@
       <div id="selected-record" hidden>
         <header class="reader-header">
           <div class="folio">文献 <span id="document-id"></span><button id="copy-bib" type="button" class="button quiet" title="复制 BibTeX 引用"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9h11v12H9zM5 15H3V3h12v2"/></svg>复制引用</button></div>
+          <button id="bridge-paper" type="button" class="button quiet" hidden></button>
           <h2 id="detail-title"></h2>
           <p id="record-meta" class="record-meta"></p>
           <p id="coverage" class="record-summary"></p>
           <div class="reader-actions">
             <button id="open-pdf" class="button primary" type="button">打开 PDF</button>
+            <button id="related" class="button" type="button" title="以这篇文献为起点查找相关研究">找相关论文</button>
             <button id="reveal" class="button" type="button">所在文件夹</button>
             <button id="export" class="button quiet" type="button" title="导出 BibTeX 参考文献">导出引用</button>
           </div>

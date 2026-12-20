@@ -10,12 +10,15 @@ Keep leading zeros in document identifiers. Start with the fields needed for the
 | --- | --- |
 | `list [--status active\|trashed]` | Bibliographic records and revisions |
 | `search "query" [--scope all\|metadata\|fulltext\|analysis] [--literal]` | Ranked active records. The literal option disables terminology expansion. |
+| `discover [question] [--seed ID] [--limit 20]` | Up to 100 exploratory leads with source text and the terms behind each connection |
 | `show ID... [--fields NAMES] [--analyses]` | One record or a batch in request order. Add analyses when reviewing stored interpretations. |
 | `read ID --first N [--last M]` | One to twenty consecutive physical pages, numbered from one |
 | `history ID` | Recorded changes and prior values |
 | `export ID... [--output FILE]` | BibTeX citations |
 
 `list`, `search`, and `show` accept comma-separated fields such as `--fields title,year,revision`. Each record includes `id`. Search also offers `match_source`, `page`, `evidence_id`, `score`, `analysis_id`, `analysis_author`, and `snippet`. Use command help for the full field list.
+
+For cross-domain discovery, describe a constraint. Try `discover "delayed feedback"`, then `discover --seed 0001`. A query and a seed can be combined. The comparison uses titles, abstracts, the first two physical pages and the latest three analyses, with bounded excerpts. It weights uncommon terms and bilingual concept groups, follows selected intermediate records (`via`) and discounts repeated leads. The seed is excluded. The result count covers the returned leads only. Inspect the source and the intermediate paper before drawing conclusions. Use full-text search for occurrences outside this sample.
 
 For `list` and `search`, combine these options as needed.
 

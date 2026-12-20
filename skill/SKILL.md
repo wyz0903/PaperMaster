@@ -12,6 +12,7 @@ For literature discovery, search scholarly sources online even when the library 
 Run `papermaster` from any project or `& $env:PAPERMASTER_EXE` in PowerShell.
 
 - Find papers with `papermaster search "query" --fields title,year,match_source,page --limit 10`. Continue with `--offset` using `next_offset`.
+- For inspiration across fields, run `papermaster discover "constraint or mechanism" --limit 12` and `papermaster discover --seed ID` on a relevant paper. Inspect a different object or method, follow any `via` record, and verify the original pages. Explain the transferable idea and where the analogy breaks. A connection alone is not evidence.
 - Use `--rank evidence` to locate matching physical pages, `--phrase` for consecutive terms, or `--field title` to restrict the search.
 - List recent papers awaiting analysis with `papermaster list --recent 7 --without-analysis --ids-only`.
 - Check evidence with `papermaster read ID --first N --last M`. For local evidence, cite the document identifier and physical page. Attribute stored interpretations to their authors.
