@@ -10,6 +10,7 @@ import pymupdf
 
 from papermaster.library import Library, file_sha256
 from papermaster.sharing import analysis_hash
+from tests.records import analysis as finding, result as structured
 
 
 class ShareExportTests(unittest.TestCase):
@@ -43,12 +44,7 @@ class ShareExportTests(unittest.TestCase):
             "analysis_path": "analysis/private.json",
             "import_provenance": {"record_path": "C:\\private\\record.json"},
         }
-        analysis = {
-            "id": "legacy-local",
-            "author": "Alice",
-            "summary": "Shared interpretation",
-            "sections": [{"heading": "Method", "text": "Passivity analysis", "evidence": [{"page": 1, "quote": text}]}],
-        }
+        analysis = structured(fingerprint, text, "Shared interpretation", "Alice")
         self.library.add(record, [text], analyses=[analysis], file_sha256=fingerprint)
         return path, fingerprint
 
@@ -65,7 +61,7 @@ class ShareExportTests(unittest.TestCase):
                 f"pdfs/{fingerprint}.pdf",
             })
             manifest = json.loads(archive.read("manifest.json"))
-            self.assertEqual((manifest["format"], manifest["version"]), ("papermaster-share", 1))
+            self.assertEqual((manifest["format"], manifest["version"]), ("papermaster-share", 2))
             self.assertEqual(manifest["documents"][0]["analysis_count"], 1)
             document = json.loads(archive.read(f"documents/{fingerprint}.json"))
             self.assertEqual(document["pdf_sha256"], fingerprint)
@@ -97,6 +93,10 @@ class ShareExportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unknown document"):
             self.library.export_bundle(["9999"], output)
         self.library.add({"id": "0004", "title": "Same file", "file_path": "papers/0001.pdf"}, ["Same"])
+        with self.assertRaisesRegex(ValueError, "source fingerprint"):
+            self.library.export_bundle(["0004"], output)
+        with self.library.connect() as db:
+            db.execute("UPDATE documents SET file_sha256=(SELECT file_sha256 FROM documents WHERE id='0001') WHERE id='0004'")
         with self.assertRaisesRegex(ValueError, "same PDF fingerprint"):
             self.library.export_bundle(["0001", "0004"], output)
         self.assertEqual(output.read_bytes(), b"existing")
@@ -128,7 +128,7 @@ class ShareImportTests(unittest.TestCase):
             "abstract": "Shared abstract",
             "version_type": "published",
             "file_path": f"papers/{identifier}.pdf",
-        }, [text], analyses=list(analyses), file_sha256=fingerprint)
+        }, [text], analyses=[structured(fingerprint, text, **item) for item in analyses], file_sha256=fingerprint)
         return path, fingerprint
 
     def export_source(self):
@@ -143,7 +143,7 @@ class ShareImportTests(unittest.TestCase):
         identifier = self.destination.import_pdf(
             path, metadata={"title": "Local study", "doi": "10.1000/0001", "year": 2025},
         )["id"]
-        self.destination.save_analysis(identifier, {"author": "Alice", "summary": "Local interpretation"}, 1)
+        self.destination.save_analysis(identifier, finding(self.destination, identifier, "Local interpretation", "Alice"), 1)
         return bundle, identifier, fingerprint
 
     def test_changed_pdf_blocks_export_and_merge(self):
@@ -160,7 +160,7 @@ class ShareImportTests(unittest.TestCase):
         self.assertEqual(self.destination.import_bundle(bundle, choice)["errors"], 1)
         self.assertEqual(self.destination.get(identifier)["revision"], 2)
         with self.assertRaisesRegex(ValueError, "original PDF"):
-            self.destination.save_analysis(identifier, {"author": "A", "summary": "Changed"}, 2)
+            self.destination.save_analysis(identifier, finding(self.destination, identifier, "Changed", "A"), 2)
 
     def test_analysis_source_mismatch_blocks_export(self):
         self.prepare_same_file()
@@ -173,7 +173,7 @@ class ShareImportTests(unittest.TestCase):
         bundle, identifier, _ = self.prepare_same_file()
         item = self.destination.inspect_bundle(bundle)["documents"][0]
         writer = Library(self.destination.root)
-        writer.save_analysis(identifier, {"author": "Alice", "summary": "Later result"}, 2)
+        writer.save_analysis(identifier, finding(writer, identifier, "Later result", "Alice"), 2)
         choice = {item["key"]: {**item["existing"], "resolution": "keep-shared"}}
         result = self.destination.import_bundle(bundle, choice)
         self.assertIn("revision_conflict", result["results"][0]["error"])
@@ -185,7 +185,7 @@ class ShareImportTests(unittest.TestCase):
     def test_portable_references_preserve_quotes_and_rebind_on_import_and_merge(self):
         analysis = {"author": "A", "summary": "Observation",
                     "generator": {"editorial_review": {"changes": "weeks/results.json"}},
-                    "details": [{"detail_id": "0001-D01", "evidence": [
+                    "details": [{"detail_id": "event", "claim": "Observation", "attribution": "authors", "evidence": [
                         {"page": 1, "evidence_id": "0001:page:1", "quote": "0001-D01 in text"}]}]}
         path, key = self.create_document(self.source, "0001", "Observation", "0001-D01 in text", analyses=[analysis])
         metadata = self.source.get("0001")["metadata"] | {
@@ -202,7 +202,7 @@ class ShareImportTests(unittest.TestCase):
         self.assertEqual(data["metadata"]["source_urls"], ["https://example.org/source"])
         self.assertNotIn("private", json.dumps(data))
         self.assertNotIn("weeks/", json.dumps(data))
-        self.assertEqual(data["analyses"][0]["content"]["details"][0]["detail_id"], "D01")
+        self.assertEqual(data["analyses"][0]["content"]["details"][0]["detail_id"], "event")
         for name in ("new", "merge"):
             receiver = Library(self.workspace / name)
             receiver.add({"id": "0001", "title": "Unrelated"})
@@ -212,7 +212,7 @@ class ShareImportTests(unittest.TestCase):
             choices = {key: {**preview["existing"], "resolution": "keep-both"}} if preview["existing"] else {}
             self.assertEqual(receiver.import_bundle(bundle, choices)["errors"], 0)
             detail = receiver.get("0002")["analyses"][0]["content"]["details"][0]
-            self.assertEqual(detail["detail_id"], "0002-D01")
+            self.assertEqual(detail["detail_id"], "event")
             self.assertEqual(detail["evidence"][0]["evidence_id"], "0002:page:1")
             self.assertEqual(detail["evidence"][0]["quote"], "0001-D01 in text")
             again = receiver.inspect_bundle(bundle)["documents"][0]

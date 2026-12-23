@@ -1,76 +1,41 @@
-# PaperMaster
+# PaperMaster 1.0
 
-[Download for Windows](https://github.com/wyz0903/PaperMaster/releases/latest) · [Preview and verify](https://wyz0903.github.io/en/tools/papermaster/) · [Chinese guide](https://wyz0903.github.io/tools/papermaster/) · [MIT License](LICENSE)
-
-Search a local collection of papers and go directly to the page behind a citation. The desktop app uses Simplified Chinese. Research agents can query the same library from the command line.
-
-[![Search results with the matching sentence highlighted on the original page](https://wyz0903.github.io/previews/papermaster/search.webp)](https://wyz0903.github.io/en/tools/papermaster/)
+PaperMaster is a personal scientific knowledge base for research agents. One local Windows library serves multiple research projects. The Simplified Chinese desktop and the command line share the same catalog, source evidence and structured findings.
 
 ## Install
 
-Run the Windows x64 installer. It defaults to `%LOCALAPPDATA%\Programs\PaperMaster` and preserves the library on upgrade. Open **帮助** for the bundled skill, installation commands for Codex and Claude Code, and update checks.
+Run `PaperMaster-1.0.0-win-x64-setup.exe` on 64-bit Windows. The default installation directory is `%LOCALAPPDATA%\Programs\PaperMaster`. The installer includes the desktop, command line, two offline retrieval models and the portable agent skill. A new installation creates a personal library under `%USERPROFILE%\PaperMasterLibrary`.
 
-## Desktop workflow
+Version 1.0 uses database schema 4 and share bundle version 2. The installer leaves existing data untouched. Keep an older database separate and choose a new library with `PAPERMASTER_LIBRARY` before starting 1.0, or use a database already prepared for this release.
 
-Drop PDFs into the window or press **Ctrl+O**. Use **Ctrl+K** to search the catalog, original pages or analyses. Choose a scope before or after entering a query. **Enter** searches immediately, **↓** enters the results, **↑ / ↓** changes papers and **Space** toggles a selection.
+Open the desktop Help menu for the skill package and installation instructions. The command-line executable is `<InstallDir>\resources\papermaster-agent\papermaster-agent.exe`. PowerShell can invoke it through `& $env:PAPERMASTER_EXE`. The [command reference](docs/agent-usage.md) uses `papermaster` for the same executable.
 
-To explore a different approach, enter a research problem and choose **找思路**, or open a paper and choose **找相关论文**. The local ranking combines distinctive terms with bilingual groups for shared mechanisms and constraints. **间接关联** isolates leads connected through an intermediate paper. Select a lead and open its intermediate paper in the detail panel, then return to the same result. Discovery samples titles, abstracts, the first two pages and up to three recent analyses. Treat these connections as starting points and verify the original pages before citing them.
+## Work with the library
 
-A full-text result opens the matching physical page. Follow a reference from an analysis or enter a page number to inspect nearby evidence. The desktop loads analyses and complete metadata on demand. Copy a single BibTeX entry or export a selection in one file. Press **F5** to include changes made by another client.
+| Task | Desktop | Command line |
+| --- | --- | --- |
+| Acquire a paper | Drop files or press Ctrl+O | `import FILE` |
+| Explore a research question | Choose the research question scope, enter an English question and press Enter | `retrieve "English question"` |
+| Locate known terms | Select catalog, original text or analysis and type terms | `search "terms" --phrase` |
+| Inspect evidence | Open a matching page or follow a finding to the original | `read ID --first N` |
+| Prepare analysis | Select papers or choose a batch size in the analysis panel | `batch plan --output FOLDER` |
+| Review and save | Open the task folder and confirm valid results | `batch import FOLDER`, then add `--apply` |
+| Inspect findings | Use the analysis tab and follow direct premises | `findings ID "English question"` |
+| Exchange papers | Choose the share bundle submenu under File | `share export`, `share import` |
+| Recover the library | Use the command line for separate snapshots | `library backup`, `library restore` |
 
-Select **帮助 → 检查更新** to check for updates. The installer download requires a matching SHA-256 digest. Agents can run `papermaster check-update` or `papermaster doctor --check-update` while normal library operations stay offline.
+Task preparation writes instructions and a selection of papers. The assigned agent reads the sources and writes English findings to the batch folder. Model selection and account use remain with that agent. The full library, including managed source files, stays separate from the application and installer.
 
-The bundled skill covers research requests such as identifying prior work, checking novelty, and finding evidence for citations. The desktop installation guide includes a prompt to test automatic selection.
-
-## Literature discovery
-
-The current skill asks the agent to search scholarly sources online alongside the local library. The agent supplies online search. PaperMaster provides local evidence and identifies papers already in the library. Explicit source restrictions take precedence. See [skill selection checks](tests/skill-routing.md).
-
-## Search and recovery
-
-Find consecutive terms, restrict the query to a bibliographic field, or prefer matching physical pages. The desktop catalog and the command line use the same search options. Existing libraries retain schema 3.
-
-```powershell
-papermaster search "action chunking" --phrase --field title --rank evidence --fields title,page,evidence_id
-papermaster doctor
-papermaster backup --output D:\Snapshots\PaperMaster-20261213
-papermaster restore-backup D:\Snapshots\PaperMaster-20261213 --destination D:\RestoredLibrary
-papermaster --library D:\RestoredLibrary doctor
-```
-
-Choose new or empty directories for snapshots and restores. A snapshot contains the database and managed papers, including trash. Keep it private. Review [the search evaluation](docs/search-evaluation-0.9.0.md) for query-level results.
-
-## Documentation map
-
-- [Application design](docs/application-design.md) covers the data model, interface, identifiers and historical reports.
-- [Command reference](docs/agent-usage.md) documents the research workflow for agents.
-- [Skill entry point](skill/SKILL.md) and [Codex metadata](skill/agents/openai.yaml) configure agent access.
-- [Engineering rules](AGENTS.md) describe how to work in the repository.
-- [Development plan](docs/roadmap.md) lists the scope and acceptance criteria for upcoming releases.
-
-## Library
-
-The independent library defaults to `%USERPROFILE%\PaperMasterLibrary` on Windows (or `~/PaperMasterLibrary` on other systems). Supply `--library DIRECTORY` or the `PAPERMASTER_LIBRARY` environment variable to use another library. The same library is accessible from any research project.
-
-The SQLite database is authoritative for bibliographic fields, original page text, stored analyses, and change history. Original PDF files are stored separately in `papers/` and are immutable after import. Use the backup command for a consistent database snapshot and managed file copies.
-
-Run `papermaster stats` for current totals. The [design notes](docs/application-design.md) list historical migration measurements and decisions.
-
-## Agent connection
-
-The packaged agent executable is `<InstallDir>/resources/papermaster-agent/papermaster-agent.exe` (or `release/win-unpacked/resources/papermaster-agent/papermaster-agent.exe` in local builds). Set `PAPERMASTER_EXE` to its full path or provide a `papermaster` command on the search path. See [the command reference](docs/agent-usage.md) for use from PowerShell.
-
-`packaging/build_skill.py` bundles `skill/SKILL.md`, `skill/agents/openai.yaml`, and `docs/agent-usage.md` (as `references/agent-usage.md`) into `dist/papermaster.skill`. Use one target per client. Update an existing installation in place. For new installations, the example below installs both clients.
-
-```powershell
-.\.venv\Scripts\python.exe packaging\build_skill.py --target "$env:USERPROFILE\.claude\skills\papermaster" --target "$env:USERPROFILE\.agents\skills\papermaster"
-```
+[Application design](docs/application-design.md) · [Command reference](docs/agent-usage.md) · [License](LICENSE)
 
 ## Development
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e . pyinstaller
+python -m venv .build\export
+.\.build\export\Scripts\python.exe -m pip install torch transformers onnx onnxruntime
+.\.build\export\Scripts\python.exe packaging\export_models.py
 npm.cmd ci
 node node_modules\electron\install.js
 npm.cmd start
@@ -79,6 +44,6 @@ node --test tests\backend.test.cjs tests\updates.test.cjs
 .\build.ps1
 ```
 
-The Electron main process uses a local JSON-lines connection to the same Python operations exposed to agents. The renderer uses context isolation and sandboxing; the preload interface exposes the bounded database and file operations. The application runs locally over standard input/output and local files.
+The Electron main process uses a local JSON-lines connection to the same Python operations exposed to agents. The renderer uses context isolation and sandboxing. The preload interface exposes the bounded database and file operations. The application runs locally over standard input/output and local files.
 
-`packaging/backend.spec` packages the database executable. `npm run package` creates the Windows installer with the executable and skill included. `packaging/build_skill.py` builds the portable skill package. Upstream dependency licenses retain their respective terms.
+`packaging/export_models.py` downloads the two pinned [retrieval models](packaging/retrieval-models.md) and writes their converted files and licenses into `.build/retrieval-models`. Run this once before packaging. A source checkout without these assets uses lexical retrieval. `packaging/backend.spec` packages the database executable and offline models. `npm run package` creates the Windows installer with the executable and skill included. `packaging/build_skill.py` builds the portable skill package. Upstream dependency licenses retain their respective terms.

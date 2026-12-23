@@ -25,13 +25,12 @@
         <button data-view="pending" class="button" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4H5v16h14v-9M10 14l1-4L19 2l3 3-8 8z"/></svg>待分析<span id="pending-count"></span></button>
       </nav>
       <dl class="library-stats">
-        <div><dt>分析记录</dt><dd id="analyzed-count">—</dd></div>
+        <div><dt>已分析文献</dt><dd id="analyzed-count">—</dd></div>
         <div><dt>原文页</dt><dd id="page-count">—</dd></div>
       </dl>
       <div class="rail-actions">
-        <span class="rail-label">文献管理</span>
-        <button id="share" class="button" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14v6h18v-6M12 3v12m-5-5 5 5 5-5"/></svg>导入共享包</button>
-        <button id="export-all" class="button" type="button" title="导出全部活跃文献的共享包"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14v6h18v-6M12 15V3M7 8l5-5 5 5"/></svg>导出全部文献</button>
+        <span class="rail-label">科研工具</span>
+        <button id="batch" class="button" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h16v18H4zM8 8h8M8 12h8M8 16h4"/></svg>批量分析<span id="batch-count"></span></button>
         <button id="agent-skill" class="button" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2 7 7 2-7 2-2 7-2-7-7-2 7-2zM19 16v6m-3-3h6"/></svg>Agent 技能</button>
         <button id="refresh" class="button" type="button" title="刷新数据库（F5）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 0 1 17-3M20 3v6h-6M21 13a9 9 0 0 1-17 3M4 21v-6h6"/></svg>刷新<span>F5</span></button>
       </div>
@@ -59,32 +58,22 @@
           <kbd>Ctrl K</kbd>
           <button id="clear-query" class="clear-query" type="button" aria-label="清除检索" hidden>清除</button>
         </div>
-        <div id="explore-context" hidden>
-          <button id="return-search" class="button quiet" type="button">← 返回目录</button>
-          <strong id="explore-topic"></strong>
-          <div class="scope" id="lead-filter" aria-label="关联方式" hidden>
-            <button type="button" aria-pressed="true" class="selected" id="all-leads">全部线索</button>
-            <button type="button" aria-pressed="false" id="indirect">仅看间接关联</button>
-          </div>
-          <p id="explore-note" role="status"></p>
-        </div>
-        <div class="search-options" id="text-options">
+        <div class="search-options">
           <div class="scope" role="group" aria-label="检索范围">
             <button type="button" data-scope="all" class="selected" aria-pressed="true">全部</button>
             <button type="button" data-scope="metadata" aria-pressed="false">书目</button>
             <button type="button" data-scope="fulltext" aria-pressed="false">原文</button>
             <button type="button" data-scope="analysis" aria-pressed="false">分析</button>
+            <button type="button" data-scope="question" aria-pressed="false">科研问题</button>
           </div>
-          <button type="button" class="button quiet" id="discover" title="按问题、约束或机制找启发，包含不同领域的论文">找思路</button>
+          <button id="ask" class="button primary" hidden>检索</button>
           <button id="filter" type="button" class="button quiet" aria-expanded="false" aria-controls="filters"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h10m4 0h4M3 18h4m4 0h10M13 4h4v4h-4zM7 16h4v4H7z"/></svg>筛选<span></span></button>
         </div>
         <div class="catalog-filters" id="filters" hidden>
           <select id="query-mode" aria-label="匹配方式">
-            <option value="expanded">术语扩展</option>
             <option value="literal">按词匹配</option>
             <option value="phrase">连续短语</option>
           </select>
-          <label class="literal"><input id="prefer-evidence" type="checkbox">原文优先</label>
           <select id="search-field" aria-label="限定书目字段">
             <option value="">不限字段</option>
             <option value="title">题名</option>
@@ -102,7 +91,7 @@
               <option value="90">近 90 天</option>
             </select>
           </label>
-          <label class="literal"><input id="without-analysis" type="checkbox">仅待分析</label>
+          <label class="literal"><input id="without-analysis" type="checkbox">待分析</label>
         </div>
       </header>
 
@@ -112,7 +101,6 @@
           <p id="view-description">按题名、作者、摘要与原文检索。</p>
         </div>
         <div class="catalog-heading-meta">
-          <span id="search-note"></span>
           <button id="select-all" class="button quiet select-all" type="button" title="选择当前视图的全部文献" disabled>全选</button>
           <span id="result-count">正在读取…</span>
         </div>
@@ -120,11 +108,10 @@
 
       <div id="selection-bar" class="selection-bar" hidden>
         <span id="selection-count" class="selection-count"></span>
-        <span class="selection-hint">共享包包含 PDF、书目、原文页和全部分析记录。</span>
         <div class="selection-actions">
           <button id="clear-selection" class="button quiet" type="button">清除选择</button>
           <button id="export-bib" class="button" type="button">导出引用</button>
-          <button id="export-selection" class="button primary" type="button">导出共享包</button>
+          <button id="batch-selection" class="button primary" type="button">创建分析任务</button>
         </div>
       </div>
 
@@ -169,13 +156,11 @@
       <div id="selected-record" hidden>
         <header class="reader-header">
           <div class="folio">文献 <span id="document-id"></span><button id="copy-bib" type="button" class="button quiet" title="复制 BibTeX 引用"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9h11v12H9zM5 15H3V3h12v2"/></svg>复制引用</button></div>
-          <button id="bridge-paper" type="button" class="button quiet" hidden></button>
           <h2 id="detail-title"></h2>
           <p id="record-meta" class="record-meta"></p>
           <p id="coverage" class="record-summary"></p>
           <div class="reader-actions">
             <button id="open-pdf" class="button primary" type="button">打开 PDF</button>
-            <button id="related" class="button" type="button" title="以这篇文献为起点查找相关研究">找相关论文</button>
             <button id="reveal" class="button" type="button">所在文件夹</button>
             <button id="export" class="button quiet" type="button" title="导出 BibTeX 参考文献">导出引用</button>
           </div>
@@ -215,10 +200,31 @@
     </aside>
   </div>
 
+  <dialog id="batch-dialog" class="share-dialog" aria-labelledby="batch-title">
+    <header class="share-header">
+      <h2 id="batch-title">批量分析</h2>
+      <p class="share-description" id="batch-progress"></p>
+    </header>
+    <div class="share-body">
+      <div class="batch-actions">
+        <label>每批篇数 <input type="number" id="batch-limit" min="1" value="20" required></label>
+        <button id="batch-create" class="button" type="button">创建任务…</button>
+        <button id="batch-preview" class="button" type="button">打开批次…</button>
+      </div>
+      <p class="skill-note">默认优先选取未分析的新论文。勾选文献可重新分析，导入后更新同一作者的本地结果。将任务文件 plan.json 交给智能体，结果写入同一批次的 results 文件夹。创建任务不会调用模型。</p>
+      <div id="batch-report" class="share-section" aria-live="polite"></div>
+    </div>
+    <footer class="share-footer">
+      <span id="batch-message" class="share-message" role="status"></span>
+      <button id="batch-close" class="button" type="button">关闭</button>
+      <button id="batch-apply" class="button primary" type="button" disabled>导入结果</button>
+    </footer>
+  </dialog>
+
   <dialog id="share-dialog" class="share-dialog" aria-labelledby="share-title" aria-describedby="share-description">
     <header class="share-header">
       <h2 id="share-title">导入共享包</h2>
-      <p id="share-description" class="share-description">共享包包含 PDF、书目、原文页和全部分析记录。导入时保留本地非空书目字段，只补充空缺字段。</p>
+      <p id="share-description" class="share-description">导入时保留本地非空书目字段，只补充空缺字段。</p>
     </header>
     <div id="share-report" class="share-body"></div>
     <footer class="share-footer">
@@ -231,7 +237,7 @@
   <dialog id="skill-dialog" class="share-dialog skill-dialog" aria-labelledby="skill-title" aria-describedby="skill-description">
     <header class="share-header">
       <h2 id="skill-title">Agent 技能</h2>
-      <p id="skill-description" class="share-description">让 Codex 或 Claude Code 在文献调研、查找相关工作和核对引用时使用本机文献库。</p>
+      <p id="skill-description" class="share-description">让 Codex、Claude Code 或 Antigravity 在文献调研、查找相关工作和核对引用时使用本机文献库。</p>
     </header>
     <div class="share-body">
       <dl class="skill-paths">

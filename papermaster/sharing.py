@@ -10,14 +10,14 @@ import sqlite3
 import tempfile
 import zipfile
 
-from .library import check_source, doi_key, file_sha256, now, open_pdf, strip_organization_fields, title_key
+from .library import FINDINGS_FORMAT, check_source, doi_key, now, open_pdf, strip_organization_fields, title_key
 
 FORMAT = "papermaster-share"
-VERSION = 1
+VERSION = 2
 PORTABLE_METADATA = {
     "title", "title_en", "authors", "year", "doi", "venue", "abstract", "version_type",
     "source_urls", "metadata_evidence", "doi_verification", "doi_source", "abstract_translations",
-    "abstract_source", "summary", "summary_source", "ocr", "text_corrections", "low_text_pages",
+    "abstract_source", "ocr", "text_corrections", "low_text_pages",
     "metadata_status", "metadata_candidates", "field_audit", "page_count", "extractor", "sha256",
 }
 LOCAL_KEYS = {"id", "document_id", "path", "paths", "recovered_from", "verification_image", "import_provenance"}
@@ -45,8 +45,6 @@ def _portable(value, identifier="", field=""):
     if isinstance(value, list):
         return [cleaned for item in value if (cleaned := _portable(item, identifier, field)) is not None or item is None]
     if isinstance(value, str):
-        if field == "detail_id" and re.fullmatch(r"(?:\d+-)?D\d+", value):
-            return (identifier + "-" if identifier else "") + value.split("-")[-1]
         if field == "evidence_id" and re.fullmatch(r"(?:\d+:)?page:\d+", value):
             return (identifier + ":" if identifier else "") + value[value.index("page:"):]
         if field not in {"quote", "text", "claim", "summary", "abstract", "content", "author"} and LOCAL_PATH.search(value):
@@ -99,11 +97,11 @@ def export_bundle(library, identifiers, output):
                 raise ValueError(f"The managed PDF is missing: {identifier}")
             if not path.is_relative_to((library.root / "papers").resolve()):
                 raise ValueError(f"The managed PDF is outside the paper directory: {identifier}")
-            fingerprint = document["file_sha256"] or file_sha256(path)
+            fingerprint = document["file_sha256"]
+            if not fingerprint:
+                raise ValueError(f"Check the source fingerprint for document {identifier}.")
             if fingerprint in seen:
                 raise ValueError(f"Selected documents share the same PDF fingerprint: {seen[fingerprint]} and {identifier}")
-            if not document["file_sha256"]:
-                raise ValueError(f"Run verify-sources for document {identifier}.")
             seen[fingerprint] = identifier
             pages = [dict(row) for row in db.execute(
                 "SELECT number,text,text_source FROM pages WHERE document_id=? ORDER BY number", (identifier,))]
@@ -217,9 +215,11 @@ def _validate_document(document, key, entry):
         if not isinstance(analysis, dict) or not isinstance(analysis.get("author", ""), str):
             raise ValueError("A share bundle analysis has an invalid author.")
         content = analysis.get("content")
-        if not isinstance(content, dict):
-            raise ValueError("A share bundle analysis has invalid content.")
-        if content.get("author", "") != analysis.get("author", ""):
+        if not isinstance(content, dict) or content.get("format") != FINDINGS_FORMAT or content.get("pdf_sha256") != key:
+            raise ValueError("A share bundle analysis must identify its source and format.")
+        if not isinstance(content.get("summary"), str) or not content["summary"].strip():
+            raise ValueError("Provide a summary for each shared analysis.")
+        if not analysis.get("author") or content.get("author") != analysis["author"]:
             raise ValueError("Analysis author differs from the attribution in its content.")
         content_hash = analysis.get("content_hash")
         if not isinstance(content_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", content_hash) or content_hash != _content_hash(content):
@@ -343,22 +343,6 @@ def _match(record, key, index):
     return "new", None
 
 
-def _analysis_author(analysis):
-    author = analysis.get("author", "")
-    if not author:
-        content = analysis.get("content", {})
-        if isinstance(content, dict) and isinstance(content.get("author"), str):
-            author = content["author"]
-    return author
-
-
-def _analysis_summary(content):
-    summary = content.get("summary") or content.get("content") or ""
-    if not isinstance(summary, str):
-        summary = json.dumps(summary, ensure_ascii=False)
-    return summary[:240]
-
-
 def _local_analyses(library, identifier):
     with library.connect() as db:
         rows = [dict(row) for row in db.execute(
@@ -374,7 +358,7 @@ def _local_analyses(library, identifier):
 def _analysis_report(local_rows, incoming):
     additions, conflicts = [], []
     for analysis in incoming:
-        author = _analysis_author(analysis)
+        author = analysis["author"]
         content = analysis["content"]
         content_hash = analysis["content_hash"]
         same = [row for row in local_rows if row["author"] == author]
@@ -384,13 +368,13 @@ def _analysis_report(local_rows, incoming):
             local = same[0]
             conflicts.append({
                 "author": author,
-                "summary": _analysis_summary(content),
-                "local_summary": _analysis_summary(local["content"]),
+                "summary": content["summary"][:240],
+                "local_summary": local["content"]["summary"][:240],
                 "content_hash": content_hash,
                 "local_content_hash": local["hash"],
             })
         else:
-            additions.append({"author": author, "summary": _analysis_summary(content), "content_hash": content_hash})
+            additions.append({"author": author, "summary": content["summary"][:240], "content_hash": content_hash})
     return additions, conflicts
 
 
@@ -439,7 +423,7 @@ def _inspect_document(document, entry, status, row, local_rows):
     }
     if status == "new":
         result["analysis_additions"] = [
-            {"author": _analysis_author(item), "summary": _analysis_summary(item["content"]), "content_hash": item["content_hash"]}
+            {"author": item["author"], "summary": item["content"]["summary"][:240], "content_hash": item["content_hash"]}
             for item in document["analyses"]
         ]
     elif status == "same_file":
@@ -521,6 +505,10 @@ def _merge_document(library, document, entry, existing, resolution, bundle_name)
             raise ValueError("revision_conflict: inspect the bundle again.")
         if library._document_fingerprint(row) != entry["key"]:
             raise ValueError("revision_conflict: inspect the bundle again.")
+        if document["analyses"]:
+            from .findings import check_analyses
+            check_analyses(library.root / row["file_path"], identifier, entry["key"],
+                           [sanitize_analysis_content(item["content"], identifier) for item in document["analyses"]])
         local_rows = [dict(item) for item in db.execute(
             "SELECT id,author,content,origin,source_fingerprint,updated_at FROM analyses WHERE document_id=? ORDER BY updated_at DESC,id DESC",
             (identifier,),
@@ -532,7 +520,7 @@ def _merge_document(library, document, entry, existing, resolution, bundle_name)
         additions = replaced = 0
         previous = []
         for analysis in document["analyses"]:
-            author = _analysis_author(analysis)
+            author = analysis["author"]
             content = sanitize_analysis_content(analysis["content"], identifier)
             content_hash = analysis["content_hash"]
             same = [local for local in local_rows if local["author"] == author]

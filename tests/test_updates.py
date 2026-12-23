@@ -1,17 +1,14 @@
 """Verify Semantic Versioning comparison and GitHub Releases update discovery."""
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import redirect_stdout
 import io
 import json
-from pathlib import Path
 import sys
-import tempfile
 import unittest
 from unittest import mock
 from urllib.error import HTTPError, URLError
 
 from papermaster import __version__
 from papermaster.__main__ import main
-from papermaster.library import Library
 from papermaster.updates import (
     DEFAULT_REPOSITORY,
     check_update,
@@ -131,7 +128,7 @@ class UpdateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "owner/name"):
             check_update(repo="invalid-repo", opener=offline)
 
-    def test_cli_check_update_and_doctor_flag(self):
+    def test_cli_check_update(self):
         fake_result = {
             "tool": "PaperMaster",
             "repo": DEFAULT_REPOSITORY,
@@ -146,24 +143,11 @@ class UpdateTests(unittest.TestCase):
 
         stdout = io.StringIO()
         with mock.patch("papermaster.__main__.check_update", return_value=fake_result) as mocked, \
-                mock.patch.object(sys, "argv", ["papermaster", "check-update", "--timeout", "4", "--repo", "acme/PaperMaster"]), \
+                mock.patch.object(sys, "argv", ["papermaster", "library", "check-update"]), \
                 redirect_stdout(stdout):
             main()
-        mocked.assert_called_once_with(repo="acme/PaperMaster", timeout=4.0)
+        mocked.assert_called_once_with()
         self.assertEqual(json.loads(stdout.getvalue()), fake_result)
-
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary) / "library"
-            Library(root)
-            stdout = io.StringIO()
-            stderr = io.StringIO()
-            with mock.patch("papermaster.__main__.check_update", side_effect=ValueError("Unable to reach GitHub Releases: offline")), \
-                    mock.patch.object(sys, "argv", ["papermaster", "--library", str(root), "doctor", "--check-update"]), \
-                    redirect_stdout(stdout), redirect_stderr(stderr):
-                main()
-            report = json.loads(stdout.getvalue())
-            self.assertTrue(report["ok"])
-            self.assertIn("Unable to reach GitHub Releases", report["update"]["error"])
 
 
 if __name__ == "__main__":

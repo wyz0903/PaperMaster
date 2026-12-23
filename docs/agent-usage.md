@@ -1,87 +1,70 @@
-# PaperMaster command reference
+# PaperMaster 1.0 command reference
 
-Use `papermaster --version` to identify the executable and `papermaster stats` to check the library directory and counts. PowerShell can invoke the installed executable with `& $env:PAPERMASTER_EXE stats`. Use `papermaster --library DIRECTORY COMMAND` to select a library for one invocation. The default is `PAPERMASTER_LIBRARY` or `%USERPROFILE%\PaperMasterLibrary`.
+Run `papermaster --version` and `papermaster library status` to identify the executable and database. PowerShell can use `& $env:PAPERMASTER_EXE`. Keep leading zeros in document identifiers. Use `--library DIRECTORY` before the command to override `PAPERMASTER_LIBRARY` or the default directory `%USERPROFILE%\PaperMasterLibrary`.
 
 ## Retrieval
 
-Keep leading zeros in document identifiers. Start with the fields needed for the question.
-
-| Command | Result |
+| Information needed | Command |
 | --- | --- |
-| `list [--status active\|trashed]` | Bibliographic records and revisions |
-| `search "query" [--scope all\|metadata\|fulltext\|analysis] [--literal]` | Ranked active records. The literal option disables terminology expansion. |
-| `discover [question] [--seed ID] [--limit 20]` | Up to 100 exploratory leads with source text and the terms behind each connection |
-| `show ID... [--fields NAMES] [--analyses]` | One record or a batch in request order. Add analyses when reviewing stored interpretations. |
-| `read ID --first N [--last M]` | One to twenty consecutive physical pages, numbered from one |
-| `history ID` | Recorded changes and prior values |
-| `export ID... [--output FILE]` | BibTeX citations |
+| Relevant papers | `retrieve "English research question" --evidence 0` |
+| Original evidence | `retrieve "question" --paper ID --require "exact text"` |
+| Surrounding pages | `read ID --first N --last M` |
+| Known terms | `search "terms" --scope fulltext --phrase` |
+| Current catalog | `search --recent 7 --without-analysis --ids-only` |
+| Bibliographic fields | `show ID... --fields title,authors,year,doi,revision` |
+| Structured findings | `findings ID "English question"` |
 
-`list`, `search`, and `show` accept comma-separated fields such as `--fields title,year,revision`. Each record includes `id`. Search also offers `match_source`, `page`, `evidence_id`, `score`, `analysis_id`, `analysis_author`, and `snippet`. Use command help for the full field list.
+Use the original question with `retrieve`. Add `--problem`, `--mechanism` or `--constraints` for known aspects. Use `--keywords` for distinctive technical terms. Retain required tolerances. The local index ranks bibliographic fields and original passages. A query can return up to ten papers and three excerpts per paper within 16,000 response bytes. Use `--limit` and `--evidence` for smaller responses. Repeat `--paper` to restrict the search. Omit `--require` for conceptual matches.
 
-For cross-domain discovery, describe a constraint. Try `discover "delayed feedback"`, then `discover --seed 0001`. A query and a seed can be combined. The comparison uses titles, abstracts, the first two physical pages and the latest three analyses, with bounded excerpts. It weights uncommon terms and bilingual concept groups, follows selected intermediate records (`via`) and discounts repeated leads. The seed is excluded. The result count covers the returned leads only. Inspect the source and the intermediate paper before drawing conclusions. Use full-text search for occurrences outside this sample.
+Read up to 20 consecutive physical pages. Page numbering starts at one. The primary text follows file order. A `supplement` can contain optical character recognition or a verified correction. Inspect the file for layout, symbols and pages with little text. Use `show ID --fields file_path` to locate it.
 
-For `list` and `search`, combine these options as needed.
+Omit the search query to browse. Use `--status trashed` for the recycle bin. Search matches all terms or an ordered `--phrase`. Choose `--scope all|metadata|fulltext|analysis` or require a field with `--field title|authors|doi|venue|abstract`. The year is available as an output field. Search accepts `--recent DAYS`, `--without-analysis`, `--limit`, `--offset` and either `--fields NAMES` or `--ids-only`. Continue at `next_offset`. A search hit identifies its origin through `match_source`. Use `show ID... --analyses` for the complete structured records, including shared results.
 
-- `--ids-only` returns identifier strings in `results`. Use it instead of `--fields` for selection. A search can return up to 2,000 identifiers or 200 records per request.
-- `--recent 7` selects the last seven days by import time. Lists show newest first. Searches retain relevance order.
-- `--without-analysis` selects records with zero stored analyses.
-- `--limit N --offset N` selects a page. The filtered count is `total`. Continue with `next_offset` until null.
+Use `findings ID` for the summary, coverage and named findings. An English question ranks up to three findings together with their immediate premises. `findings ID --finding NAME` returns a named finding, its basis and dependent findings. Local results take precedence over shared ones. Check the original before citing a conclusion.
 
-A batch such as `show 0001 0002 --fields title,abstract,revision` returns `results` and `errors`. Missing identifiers appear in `errors`.
+## Structured analysis batches
 
-Use `--phrase` for consecutive normalized terms in query order. Use `--field title`, `authors`, `doi`, `venue`, or `abstract` to require a match within that field. Both options disable terminology expansion. A field restricts eligible papers. The scope selects which sources to search within them.
+1. Preview recent papers with `batch plan --limit 20`. Use `batch plan --paper ID --output FOLDER` for a specific paper or repeat `--paper` for several. Use `batch plan --limit 20 --output FOLDER` for the next batch. Explicit identifiers allow a new analysis of a current paper. Importing a revision updates the same author's local result. Choose an empty folder. It contains `plan.json` and `results/`.
+2. Work on the assigned papers in that folder. Match `show ID --fields file_sha256` to the task's `pdf_sha256`. Inspect the original. Write one file at `results/ID.json` per paper.
+3. Preview with `batch import FOLDER`. Resume `waiting` papers and correct individual `errors`. Review the `ready` results. Use `batch import FOLDER --apply` to save valid results when authorized. Repeating the command skips `current` papers. A plan leaves papers available for selection until import. Finish the existing folder before creating another one.
 
-`search "action chunking" --rank evidence --fields title,match_source,page,evidence_id` prefers matching pages within a paper. Physical-page matches provide an evidence identifier. Use `--scope fulltext` when every result needs a page.
+Use JavaScript Object Notation (JSON). Include `author`, `extracted_on` (YYYY-MM-DD), the assigned `pdf_sha256`, `summary`, `coverage.inspected_pages` (a list of physical page numbers) and `details` (a list of findings). Use `coverage.gaps` for unresolved issues. Keep the analysis in English and quotations in their original language.
 
-Use excerpts to locate evidence. Read the relevant pages, including experimental conditions and qualifications. For broader synthesis, compare methods, assumptions, and results across the papers. Report the scope of the evidence examined. Check figures or tables in the original Portable Document Format (PDF) file when extraction omits details.
+Explain the scientific problem, the authors' central idea and how the argument supports their conclusion. For experiments, describe what changed, what remained controlled and which alternatives remain plausible. Include data, architecture and quantities where they affect interpretation. For a proof, connect assumptions to the decisive step. For reviews, distinguish the authors' synthesis from the studies they cite.
 
-## Saving an analysis
+Each finding needs a `claim`, an `attribution` and an `evidence` array. Use `authors`, `author interpretation`, `cited study` (include `reference`) or `agent inference`. Each evidence entry needs a physical `page` and an exact `quote` from the primary text. Comparison collapses whitespace. Add `conditions` where needed. Give a supporting finding a unique local `detail_id` and list that name in the dependent finding's `basis` array. Explain the connection in the claim.
 
-Use `analysis ID --file FILE --revision REV` when the user requests a stored analysis. Use the current revision from a result or `show ID --fields revision`. On `revision_conflict`, review the new record before revising the edit.
+## Manage records
 
-The input is a JavaScript Object Notation (JSON) object. Required fields are a stable `author` and a self-contained `summary`. A save updates the author's latest local analysis or creates one. Shared analyses retain their attribution.
+| Action | Command |
+| --- | --- |
+| Import files or folders | `import PATH... [--recursive]` |
+| Import one file with bibliographic fields | `import FILE --metadata FILE.json` |
+| Edit a record | `update ID --changes FILE.json --revision REV` |
+| Retain a replacement | `replace OLD NEW --revision REV` |
+| Move to the recycle bin | `trash ID... --reason "reason"` |
+| Return papers to the catalog | `restore ID...` |
+| Export BibTeX references | `export ID... [--output FILE.bib]` |
 
-Describe the paper in proportion to its own objectives, methods, experiments, results, and limitations. Distinguish reported findings from interpretation. Include numerical conditions, comparisons, units, and uncertainty where relevant. Write direct claims and identify the evidence for each. Reserve project relevance and comparisons introduced by the current conversation for the reply.
+Import recognizes identical file content. Changed files receive a new identifier. For a version replacement, import the new file first. The retired record retains its own pages and findings. Use the old record's revision. On revision conflict, read the current record before editing.
 
-- `sections` is an array of objects with `heading`, `text`, and `evidence`.
-- `details` is an array of individual findings with `claim`, `conditions`, and `evidence`.
-- Each `evidence` entry gives a physical `page` and a short exact `quote`. Use the returned `evidence_id` if recording a page reference.
-- Use `coverage` to record pages examined and specific gaps in the available evidence.
+Bibliographic fields include `title`, `authors` (a list), `year`, `doi`, `venue`, `abstract` and `version_type` (published, accepted, preprint or unknown). Import also accepts `source_urls` and `metadata_evidence`. To edit the import snapshot, supply its complete `metadata` object with identity and file paths unchanged.
 
-## Import and editing
+## Exchange and recovery
 
-`import PATH... [--recursive] [--metadata FILE]` accepts PDFs and directories. A single PDF can take a JSON object with `title`, `authors` (array), `year` (integer), `doi` (Digital Object Identifier), `venue`, `abstract`, `version_type`, `source_urls` (array), and `metadata_evidence`. Version values are `published`, `accepted`, `preprint`, and `unknown`.
+Use `share export ID... --output FILE.papermaster` to create a version 2 bundle with original files, bibliographic records, pages and findings. Inspect a received bundle with `share import FILE`. Use `--apply` for an import without resolutions. For conflicts, pass `--resolutions FILE.json` with a mapping from bundle keys to previewed `id`, `revision` and `resolution`. Choose `keep-local`, `keep-shared` or `keep-both`. For distinct files, retain the local paper or keep both versions.
 
-Identical bytes reuse the existing identifier. A reused record with `status: trashed` can be restored. Changed content at the same acquisition path gets a new identifier and returns `previous_id`. Review `duplicates` for related titles and publication identifiers. Use `replace OLD NEW --revision REV` with the old record's revision to retain the new version and move the old record, pages, and analyses to trash.
+| Library task | Command |
+| --- | --- |
+| Inspect files, evidence and text indexes | `library doctor` |
+| Check semantic coverage | `library index --status` |
+| Index new or modified papers | `library index` |
+| Rebuild catalog and full-text indexes as well | `library index --rebuild` |
+| Inspect duplicate candidates and new record history | `library duplicates`, `library history ID` |
+| Copy a consistent database and managed files | `library backup --output EMPTY_DIRECTORY` |
+| Recover a backup to a separate directory | `library restore BACKUP --destination EMPTY_DIRECTORY` |
+| Check desktop and skill releases | `library check-update` |
 
-`update ID --changes FILE --revision REV` accepts changed bibliographic fields, `version_type`, and `metadata`. To edit the import snapshot, copy the complete `metadata` object from `show`, preserve `id`, `source_path`, and `file_path`, then submit the revised object under `metadata`. Edit top-level fields separately to change the catalog.
+Permanent deletion requires explicit authorization. Use `library purge ID... --confirm-permanent` for selected trashed papers. Replace the identifiers with `--all` only to empty the entire recycle bin.
 
-## Sharing
-
-`export-bundle ID... --output FILE.papermaster` includes each selected PDF, record, page text, and all analyses. Confirm the selection and intended recipient before sending a bundle.
-
-Inspect with `import-bundle FILE --dry-run`. Review matches, author conflicts, and bibliographic differences. Apply agreed choices with `import-bundle FILE --resolutions CHOICES.json`. A plain import adds new records and skips matches.
-
-For each decision, use the preview's `key` as the JSON property name. Copy `existing.id` and `existing.revision` into its value alongside `resolution`. On conflict, inspect again and review the changes.
-
-| Choice | Same PDF | Different PDF |
-| --- | --- | --- |
-| Omit key | Skip | Skip |
-| `keep-local` | Keep local conflicts | Skip |
-| `keep-shared` | Replace conflicting analysis by the same author | Unavailable |
-| `keep-both` | Retain both analyses | Create a separate record |
-
-Same-file merges add new authors and fill empty fields. Identical analyses are skipped.
-
-## Maintenance
-
-- `trash ID... --reason TEXT [--retain ID]` and `restore ID...` change trash status.
-- With explicit permission for permanent deletion, use `delete ID... --confirm-permanent` for selected trashed records or `empty-trash --confirm-permanent` for the entire trash.
-- `doctor [--check-update]` checks the library in read-only mode, including trash. Exit code 1 indicates findings or a failed check. Inspect `counts` and `issues` before choosing a repair. Add `--check-update` to also query GitHub Releases without failing offline library checks.
-- `check-update [--timeout SECONDS] [--repo OWNER/NAME]` queries GitHub Releases (default `wyz0903/PaperMaster`, 8-second timeout) and returns `current_version`, `latest_version`, `update_available`, `release_url`, `published_at`, `notes`, and release `assets`. Use it on demand or when troubleshooting to inform the user when a newer desktop distribution or `papermaster.skill` package is available.
-- `backup --output DIRECTORY` creates a snapshot containing the database and all managed papers. Use a new or empty directory outside the library.
-- `restore-backup SNAPSHOT --destination DIRECTORY` restores to a separate new or empty directory. Verify it with `papermaster --library DIRECTORY doctor`.
-- `verify-sources` fills missing source fingerprints when extracted pages match the stored text. Review `errors` for unresolved records.
-- `reindex` rebuilds search indexes.
-
-Commands return JSON except for help, version, and direct BibTeX output. Exit codes are 0 for success, 1 for failure, 2 for usage errors, and 3 for partial completion. Read batch results before retrying failed items.
+Commands return JSON except version, help and BibTeX output. A partial batch can return exit code 3. Inspect per-paper errors and keep successful results.

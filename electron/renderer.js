@@ -13,9 +13,11 @@ function formatNumber(value) {
 }
 
 function localizeError(error) {
+  if (error.message.includes('empty folder')) return '请为新批次选择空文件夹。';
+  if (error.message.includes('plan.json') || error.message.includes('created by batch plan')) return '请选择含有效 plan.json 的批次文件夹。';
   if (error.message.includes('revision_conflict')) return '本地记录已更新，请重新预览共享包。';
   if (error.message.includes('Restore the original PDF')) return '托管文件已变更或丢失，请恢复对应的原始文件。';
-  if (error.message.includes('verify-sources')) return '请运行 papermaster verify-sources 核对原文。';
+  if (error.message.includes('Choose active papers with a managed PDF')) return '请选择有原文的在库文献。';
   if (error.message.includes('Cannot read PDF')) return '文件无法读取，请检查文件或更换副本。';
   if (error.message.includes('unlocked PDF')) return '请导入已解除密码保护的文件。';
   if (error.message.includes('Unknown document:')) return '没有找到这篇文献。';
@@ -25,7 +27,7 @@ function localizeError(error) {
 
 function textSource(value) {
   const source = value.split('+')[0];
-  const names = { embedded_text: '原文文字提取', optical_character_recognition: '光学字符识别' };
+  const names = { file_order: '原文顺序', embedded_text: '原文文字提取', optical_character_recognition: '光学字符识别' };
   return (names[source] || source) + (value.includes('verified_correction') ? '，已核对文字修正' : '');
 }
 
@@ -84,9 +86,8 @@ function renderSelection() {
   const count = state.checked.size;
   $('selection-bar').hidden = count === 0;
   $('selection-count').textContent = `已选择 ${formatNumber(count)} 篇文献`;
-  $('export-selection').disabled = count === 0;
   if (count > 0 && $('status').textContent === '请先在文献列表中勾选要导出的文献。') {
-    status('已选择文献，可导出共享包。');
+    status('已选择文献。');
   }
 }
 
@@ -133,14 +134,14 @@ async function exportSelection() {
 
 function catalogOptions() {
   const query = $('query').value.trim();
+  if (state.scope === 'question') return { query };
   const options = {
     recent: Number($('recent').value) || null,
     without_analysis: $('without-analysis').checked,
   };
   if (query) Object.assign(options, {
     query, scope: state.scope, field: $('search-field').value || null,
-    literal: $('query-mode').value === 'literal', phrase: $('query-mode').value === 'phrase',
-    rank: state.scope === 'all' && $('prefer-evidence').checked ? 'evidence' : 'default',
+    phrase: $('query-mode').value === 'phrase',
   });
   return options;
 }
@@ -150,7 +151,7 @@ async function listIdentifiers(options) {
   let offset = 0;
   const limit = 2000;
   do {
-    const response = await api.database(options.query ? 'search' : 'list', { ...options, limit, offset, ids_only: true });
+    const response = await api.database('search', { ...options, limit, offset, ids_only: true });
     identifiers.push(...response.results);
     offset = response.next_offset;
   } while (offset !== null);
@@ -159,16 +160,16 @@ async function listIdentifiers(options) {
 
 async function selectAllResults() {
   const options = catalogOptions();
-  const mode = state.explore;
+  const mode = state.scope;
   $('select-all').disabled = true;
   status('正在读取当前视图的全部文献…');
   let identifiers;
   try {
-    identifiers = mode ? [...state.results.keys()] : await listIdentifiers(options);
+    identifiers = mode === 'question' && options.query ? [...state.results.keys()] : await listIdentifiers(options);
   } finally {
     $('select-all').disabled = visibleBoxes().length === 0;
   }
-  if (mode !== state.explore || JSON.stringify(options) !== JSON.stringify(catalogOptions())) {
+  if (mode !== state.scope || JSON.stringify(options) !== JSON.stringify(catalogOptions())) {
     status('检索条件已变化，请重新选择。');
     return;
   }
@@ -366,6 +367,67 @@ async function importShared() {
   status(parts.length ? `共享包处理完成：${parts.join('，')}。` : '共享包没有需要导入的内容。', result.errors > 0);
 }
 
+async function openBatchDialog(selection = false) {
+  state.batchIds = selection ? [...state.checked] : null;
+  $('batch-limit').parentElement.hidden = selection;
+  $('batch-preview').hidden = selection;
+  $('batch-create').textContent = selection ? `为选中的 ${state.batchIds.length} 篇创建任务…` : '创建任务…';
+  renderCounts(await api.database('stats'));
+  $('batch-message').textContent = '';
+  $('batch-report').replaceChildren();
+  $('batch-apply').disabled = true;
+  $('batch-apply').textContent = '导入结果';
+  $('batch-dialog').showModal();
+}
+
+async function manageBatch(action) {
+  if (action === 'create' && !state.batchIds && !$('batch-limit').reportValidity()) return;
+  const message = $('batch-message');
+  const body = $('batch-report');
+  const controls = $('batch-dialog').querySelectorAll('input, button');
+  let ready = !$('batch-apply').disabled;
+  controls.forEach(control => { control.disabled = true; });
+  message.classList.remove('error');
+  message.textContent = action === 'apply' ? '正在导入…' : '请选择批次文件夹…';
+  try {
+    const report = await api.analysisBatch(action, state.batchIds?.length || $('batch-limit').valueAsNumber, state.batchIds);
+    message.textContent = '';
+    if (!report) return;
+    body.replaceChildren();
+    ready = Boolean(report.ready?.length);
+    $('batch-apply').textContent = ready ? `导入 ${report.ready.length} 篇` : '导入结果';
+    if (action === 'create') {
+      body.append(element('p', report.selected
+        ? `已创建 ${report.selected} 篇任务，共 ${formatNumber(report.pages)} 页。全库还有 ${formatNumber(report.pending)} 篇待分析。`
+        : '当前没有可分配的论文。', 'share-summary'));
+      if (report.output) body.append(element('p', report.output, 'share-source'));
+      if (report.unavailable) body.append(element('p', `${report.unavailable} 篇文献需要补全原文或版本信息。`, 'share-error'));
+      return;
+    }
+    if (report.folder) body.append(element('p', report.folder, 'share-source'));
+    for (const [key, label] of [['ready', '可导入'], ['imported', '本次导入'], ['waiting', '等待结果'], ['current', '已入库']]) {
+      const ids = report[key];
+      if (ids.length) body.append(element('p', `${label} ${ids.length} 篇 · ${ids.join('、')}`, 'share-summary'));
+    }
+    for (const item of report.errors) {
+      const reason = item.error.includes('Record changed') ? '文献已修改，请重新创建任务'
+        : /PDF version|pdf_sha256/.test(item.error) ? '请核对文献编号与原文版本'
+        : /quotation|evidence|page/i.test(item.error) ? '请核对引文和原文页码' : '请检查结果文件';
+      const line = element('p', `${item.id} · ${reason}`, 'share-error');
+      line.title = item.error;
+      body.append(line);
+    }
+    if (action === 'apply') await refresh();
+  } catch (error) {
+    ready = false;
+    message.classList.add('error');
+    message.textContent = localizeError(error);
+  } finally {
+    controls.forEach(control => { control.disabled = false; });
+    $('batch-apply').disabled = !ready;
+  }
+}
+
 async function openSkillDialog() {
   const info = await api.agentSkill();
   $('skill-package').textContent = info.skillPackage;
@@ -483,7 +545,10 @@ function renderCounts(counts) {
   state.counts = counts;
   $('active-count').textContent = formatNumber(counts.active_documents);
   $('pending-count').textContent = formatNumber(counts.active_documents - counts.analyzed_documents);
-  $('analyzed-count').textContent = formatNumber(counts.analyses);
+  const progress = `${formatNumber(counts.analyzed_documents)} / ${formatNumber(counts.active_documents)}`;
+  $('batch-count').textContent = progress;
+  $('batch-progress').textContent = `结构化分析已覆盖 ${progress} 篇文献，按当前原文版本统计。`;
+  $('analyzed-count').textContent = formatNumber(counts.analyzed_documents);
   $('page-count').textContent = formatNumber(counts.pages);
   $('library-path').textContent = counts.library.split(/[\\/]/).pop() || counts.library;
   $('library-path').title = counts.library;
@@ -495,20 +560,11 @@ function termPattern(words) {
 
 function highlight(container, key) {
   CSS.highlights.delete(key);
-  const perPaper = key === 'catalog' && state.explore;
-  if (!perPaper && !state.terms) return;
+  if (!state.terms) return;
   const matches = new Highlight();
-  let row, pattern = state.terms;
+  const pattern = state.terms;
   const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
   for (let node; (node = walker.nextNode());) {
-    if (perPaper) {
-      if (!node.parentElement.matches('.lead-text, .document-title')) continue;
-      const current = node.parentElement.closest('tr');
-      if (current !== row) {
-        row = current;
-        pattern = termPattern(state.results.get(row.dataset.id).terms);
-      }
-    }
     for (const match of node.data.matchAll(pattern)) {
       const range = new Range();
       range.setStart(node, match.index);
@@ -522,70 +578,14 @@ function highlight(container, key) {
   return matches.values().next().value;
 }
 
-function explore(seed = null) {
-  const query = seed ? '' : $('query').value.trim();
-  if (!query && !seed) {
-    $('query').focus();
-    status('输入研究问题，例如“通信延迟下如何保持稳定”，或从右侧的论文出发。');
-    return;
-  }
-  if (query.length > 500) return status('请将问题缩短到 500 字以内。', true);
-  if (!state.explore) state.before = { offset: state.offset, selected: state.selected?.id };
-  state.explore = { query, seed: seed?.id, title: seed?.title };
-  state.offset = 0;
-  run(() => refresh(true));
-}
-
-function leaveExplore() {
-  state.explore = null;
-  $('explore-context').hidden = true;
-  $('text-options').hidden = false;
-  $('discover').hidden = false;
-}
-
-$('discover').addEventListener('click', () => explore());
-$('related').addEventListener('click', () => { if (state.selected) explore(state.selected); });
-$('return-search').addEventListener('click', () => {
-  leaveExplore();
-  state.offset = state.before.offset;
-  run(() => refresh(false, state.before.selected));
-});
-
-for (const id of ['all-leads', 'indirect']) {
-  $(id).addEventListener('click', () => {
-    if (!state.explore) return;
-    state.explore.indirect = id === 'indirect';
-    run(() => refresh(true));
+async function researchResults(query) {
+  status('正在检索论文和原文证据…');
+  const result = await api.database('retrieve', { query, evidence: 1 });
+  const results = result.results.map(item => {
+    const excerpt = item.evidence[0];
+    return { ...item, match_source: excerpt ? 'fulltext' : 'metadata', page: excerpt?.page, snippet: excerpt?.quote };
   });
-}
-
-function reason(record) {
-  const concept = record.concepts[0];
-  const link = record.via;
-  const path = link ? '经 ' + link.id + ' · ' + link.from + ' → ' + link.to : concept || '共同用词';
-  return path + ' · ' + record.terms.slice(0, 3).join(' / ');
-}
-
-async function leads(options) {
-  const {query, seed, title} = state.explore;
-  $('explore-context').hidden = false;
-  $('text-options').hidden = true;
-  $('filters').hidden = true;
-  $('filter').setAttribute('aria-expanded', 'false');
-  $('discover').hidden = true;
-  $('explore-topic').textContent = seed ? '从 ' + seed + ' 出发 · ' + title : query;
-  $('explore-topic').title = $('explore-topic').textContent;
-  $('select-all').disabled = true;
-  $('next').disabled = $('previous').disabled = true;
-  $('lead-filter').hidden = true;
-  $('explore-note').textContent = '正在比较题名、摘要、前两页和分析记录…';
-  try {
-    return await api.database('discover', { query, seed, limit: 60,
-      recent: options.recent, without_analysis: options.without_analysis });
-  } catch (error) {
-    $('explore-note').textContent = '无法查找关联，请返回目录重试。';
-    throw error;
-  }
+  return { results, total: results.length, next_offset: null };
 }
 
 function catalogRow(record) {
@@ -606,10 +606,7 @@ function catalogRow(record) {
   work.append(title);
   const meta = [(record.authors || []).join('、'), record.venue].filter(Boolean).join(' · ');
   if (meta) work.append(element('span', meta, 'document-meta'));
-  if (record.terms) {
-    const label = element('span', reason(record), 'lead-reason');
-    label.title = record.via ? '中间文献：' + record.via.title + '\n' + label.textContent : label.textContent;
-    work.append(label);
+  if (record.snippet) {
     const snippet = element('span', record.snippet.replace(/\s+/g, ' '), 'lead-text');
     snippet.title = record.snippet;
     work.append(snippet);
@@ -619,14 +616,20 @@ function catalogRow(record) {
   return row;
 }
 
-async function refresh(catalogOnly = false, restoreId) {
+async function refresh(catalogOnly = false) {
   clearTimeout(searchTimer);
   const load = ++state.load;
   const options = catalogOptions();
   const { query, recent, without_analysis: pending, field } = options;
   renderScope();
-  $('prefer-evidence').disabled = state.scope !== 'all';
-  $('query-mode').querySelector('[value="expanded"]').disabled = Boolean($('search-field').value);
+  const question = state.scope === 'question';
+  $('query').placeholder = question ? '输入英文科研问题，按回车检索' : '检索题名、作者、摘要或原文';
+  $('ask').hidden = !question;
+  $('filter').hidden = question;
+  if (question) {
+    $('filters').hidden = true;
+    $('filter').setAttribute('aria-expanded', 'false');
+  }
   $('clear-query').hidden = !query;
   const filters = [recent, pending, field].filter(Boolean).length;
   $('filter').querySelector('span').textContent = filters || '';
@@ -638,7 +641,7 @@ async function refresh(catalogOnly = false, restoreId) {
   if (query) fields.push('match_source', 'page', 'analysis_author', 'analysis_id');
   const [counts, response] = await Promise.all([
     catalogOnly && state.counts ? null : api.database('stats'),
-    state.explore ? leads(options) : api.database(query ? 'search' : 'list', { ...options, limit: pageSize, offset: state.offset, fields }),
+    question && query ? researchResults(query) : api.database('search', { ...options, limit: pageSize, offset: state.offset, fields }),
   ]);
   if (counts) renderCounts(counts);
   if (load !== state.load) return;
@@ -649,28 +652,13 @@ async function refresh(catalogOnly = false, restoreId) {
   $('view-title').textContent = query ? '检索结果' : pending ? '待分析' : recent ? '最近入库' : '全部文献';
   const details = [query ? '按相关性排序' : recent ? '按入库时间排序' : '按文献编号排序'];
   if (recent) details.push(recent === 1 ? '近 24 小时' : `近 ${recent} 天`);
-  if (pending && query) details.push('仅待分析');
+  if (pending && query) details.push('无分析记录');
   if (field) details.push(fieldNames[field]);
   $('view-description').textContent = details.join(' · ');
 
-  if (state.explore) {
-    $('view-title').textContent = '相关线索';
-    $('view-description').textContent = ['按关联和多样性选取，最多 60 篇', ...details.slice(1, field ? -1 : undefined)].join(' · ');
-    const indirect = response.results.filter(r => r.via);
-    const only = !!indirect.length && !!state.explore.indirect;
-    $('lead-filter').hidden = !indirect.length;
-    $('indirect').textContent = '间接关联 ' + indirect.length;
-    $('all-leads').textContent = '全部线索 ' + response.total;
-    for (const id of ['all-leads', 'indirect']) {
-      const pressed = (id === 'indirect') === only;
-      $(id).classList.toggle('selected', pressed);
-      $(id).setAttribute('aria-pressed', String(pressed));
-    }
-    if (only) {
-      response.results = indirect;
-      response.total = indirect.length;
-    }
-    $('explore-note').textContent = indirect.length ? '选择间接关联，在右侧打开中间文献核对。' : '依据题名、摘要、前两页和分析记录推荐，请核对原文。';
+  if (question && query) {
+    $('view-title').textContent = '科研问题检索';
+    $('view-description').textContent = '按原文相关性排序 · 最多 10 篇';
   }
   state.next = response.next_offset;
   $('previous').disabled = state.offset === 0;
@@ -679,16 +667,13 @@ async function refresh(catalogOnly = false, restoreId) {
   $('result-count').textContent = `共 ${formatNumber(response.total)} 篇`;
   $('select-all').textContent = query || filters ? '全选结果' : '全部选择';
   $('select-all').disabled = !response.results.length;
-  const expanded = response.expanded_terms || [];
-  $('search-note').textContent = expanded.length ? '已扩展术语' : '';
-  $('search-note').title = expanded.join('、');
-  const words = query ? [...new Set([...query.split(/\s+/), ...expanded])].filter(Boolean) : [];
+  const words = query ? [...new Set(query.split(/\s+/))] : [];
   state.terms = termPattern(words);
 
   state.results = new Map(response.results.map(record => [record.id, record]));
   $('documents').replaceChildren(...response.results.map(catalogRow));
   highlight($('documents'), 'catalog');
-  const emptyLibrary = !state.explore && !query && !filters;
+  const emptyLibrary = !query && !filters;
   $('empty').hidden = !!response.results.length;
   $('empty').querySelector('h3').textContent = emptyLibrary ? '导入第一篇文献' : '没有匹配的文献';
   $('empty').querySelector('p').textContent = emptyLibrary ? '将 PDF 拖到这里，即可建立可检索的本地文献库。' : '换个关键词或调整筛选条件后再试。';
@@ -697,7 +682,7 @@ async function refresh(catalogOnly = false, restoreId) {
   renderSelection();
   syncVisibleSelection();
 
-  const selected = (!catalogOnly && state.results.get(restoreId ?? state.selected?.id)) || response.results[0];
+  const selected = (!catalogOnly && state.results.get(state.selected?.id)) || response.results[0];
   if (selected) {
     await select(selected);
   } else {
@@ -765,48 +750,39 @@ function renderKnowledge(analyses) {
   }
 
   for (const analysis of analyses) {
-    const content = analysis.content && typeof analysis.content === 'object' ? analysis.content : {};
+    const content = analysis.content;
     const record = element('article', undefined, 'analysis-record');
     if (analysis.id === state.selected.analysisId) record.classList.add('matched');
     const byline = element('div', undefined, 'analysis-byline');
     byline.append(element('span', analysis.author || content.author || '未署名', 'analysis-author'));
-    const date = analysisDate(analysis.created_at || content.generated_at_utc);
+    const date = analysisDate(content.extracted_on);
     if (date) byline.append(element('span', date, 'analysis-date'));
     if (analysis.origin === 'shared') byline.append(element('span', '共享', 'analysis-badge'));
-    else if (analysis.origin === 'legacy') byline.append(element('span', '历史', 'analysis-badge'));
     record.append(byline);
 
-    const summary = content.summary || content.content;
-    if (summary) {
-      const text = typeof summary === 'string' ? summary : JSON.stringify(summary, null, 2);
-      record.append(element('p', text, 'analysis-lead'));
-    }
-
-    const items = [
-      ...(Array.isArray(content.sections) ? content.sections : []),
-      ...(Array.isArray(content.details) ? content.details : []),
-      ...(Array.isArray(content.details?.key_results) ? content.details.key_results : []),
-    ];
-    for (const item of items) {
-      if (!item || typeof item !== 'object') continue;
+    record.append(element('p', content.summary, 'analysis-lead'));
+    const attribution = { authors: '作者报告', 'cited study': '引用研究', 'author interpretation': '作者解释', 'agent inference': '智能体推断' };
+    const named = new Map();
+    for (const item of content.details) {
       const section = element('article', undefined, 'analysis-item');
-      section.append(element('h3', item.heading || item.title || item.finding || '分析条目'));
-      const body = item.text || item.claim || (item.finding && item.value);
-      if (body) section.append(element('p', body));
-      const noteFields = [
-        ['条件', item.conditions || item.setting],
-        ['比较', item.comparison],
-        ['样本量', item.sample_size],
-        ['术语', Array.isArray(item.terms) ? item.terms.join('、') : item.terms],
-        ['迁移', item.transfer],
-      ];
-      for (const [label, value] of noteFields) {
-        if (value) section.append(element('p', `${label}：${value}`, 'analysis-note'));
+      if (item.detail_id) {
+        named.set(item.detail_id, section);
+        section.tabIndex = -1;
       }
-      const references = Array.isArray(item.evidence) ? item.evidence : [];
-      const numbers = references.flatMap(source => source?.pages ?? [source?.page]);
-      if (Array.isArray(item.pages)) numbers.push(...item.pages);
-      const pages = [...new Set(numbers.filter(number => Number.isInteger(number) && number > 0))];
+      section.append(element('h3', attribution[item.attribution]));
+      section.append(element('p', item.claim));
+      if (item.conditions) section.append(element('p', item.conditions, 'analysis-note'));
+      if (item.reference) section.append(element('p', item.reference, 'analysis-note'));
+      if (item.basis?.length) {
+        const links = element('div', undefined, 'evidence-links');
+        for (const id of item.basis) {
+          const button = element('button', '依据 · ' + id, 'evidence-link');
+          button.addEventListener('click', () => named.get(id).focus());
+          links.append(button);
+        }
+        section.append(links);
+      }
+      const pages = [...new Set(item.evidence.map(ref => ref.page))];
       if (pages.length) {
         const links = element('div', undefined, 'evidence-links');
         for (const page of pages) {
@@ -853,7 +829,11 @@ async function evidence(page) {
   }
   const text = element('pre', source.text, 'page-text');
   container.append(text);
-  const first = highlight(text, 'page');
+  if (source.supplement) {
+    container.append(element('div', textSource(source.supplement.text_source), 'evidence-source'),
+      element('pre', source.supplement.text, 'page-text'));
+  }
+  const first = highlight(container, 'page');
   const panel = $('evidence');
   panel.scrollTop = 0;
   if (first && !panel.hidden) {
@@ -894,10 +874,10 @@ document.querySelector('.metadata-disclosure').addEventListener('toggle', event 
   });
 });
 
-async function select(hit, returnTo = null) {
+async function select(hit) {
   const sequence = ++state.sequence;
   for (const row of $('documents').rows) {
-    const active = row.dataset.id === (returnTo || hit).id;
+    const active = row.dataset.id === hit.id;
     row.tabIndex = active ? 0 : -1;
     row.classList.toggle('selected', active);
     row.setAttribute('aria-selected', String(active));
@@ -910,14 +890,6 @@ async function select(hit, returnTo = null) {
   if (sequence !== state.sequence) return;
   state.selected = record;
   record.analysisId = hit.analysis_id;
-  if (hit.terms) state.terms = termPattern(hit.terms);
-  const bridge = $('bridge-paper');
-  bridge.hidden = !(returnTo || hit.via);
-  if (!bridge.hidden) {
-    bridge.textContent = bridge.title = returnTo ? '← 返回线索 · ' + returnTo.title : '查看中间文献 · ' + hit.via.title;
-    bridge.onclick = () => run(() => returnTo ? select(returnTo) :
-      select({ id: hit.via.id, terms: [hit.via.from, hit.via.to] }, hit));
-  }
   $('selected-record').hidden = false;
   $('no-selection').hidden = true;
   $('detail-title').textContent = record.title;
@@ -963,18 +935,12 @@ $('export-bib').addEventListener('click', () => run(async () => {
 
 function setScope(scope) {
   state.scope = scope;
-  if (!$('query').value.trim()) {
-    renderScope();
-    $('prefer-evidence').disabled = scope !== 'all';
-    $('query').focus();
-    return;
-  }
+  if (scope === 'question') $('query').focus();
   state.offset = 0;
   run(() => refresh(true));
 }
 
 function clearSearch() {
-  leaveExplore();
   $('query').value = '';
   $('clear-query').hidden = true;
   state.offset = 0;
@@ -1011,12 +977,11 @@ document.addEventListener('drop', event => {
   if (!files.length || files.some(file => !/\.pdf$/i.test(file.name))) return status('请只拖入 PDF 文件。', true);
   run(() => importDocuments(files));
 });
-$('share').addEventListener('click', () => run(openShareDialog));
-$('export-all').addEventListener('click', () => run(exportAll));
+$('ask').addEventListener('click', searchNow);
 $('select-all').addEventListener('click', () => run(selectAllResults));
 $('refresh').addEventListener('click', () => run(refresh));
 $('clear-selection').addEventListener('click', clearSelection);
-$('export-selection').addEventListener('click', () => run(exportSelection));
+$('batch-selection').addEventListener('click', () => run(() => openBatchDialog(true)));
 $('select-visible').addEventListener('change', () => {
   const checked = $('select-visible').checked;
   document.querySelectorAll('#documents tr').forEach(row => {
@@ -1036,6 +1001,14 @@ $('share-cancel').addEventListener('click', () => {
 $('share-confirm').addEventListener('click', () => run(importShared));
 $('share-dialog').addEventListener('cancel', event => {
   if (shareBusy) event.preventDefault();
+});
+$('batch').addEventListener('click', () => run(openBatchDialog));
+for (const action of ['create', 'preview', 'apply']) {
+  $('batch-' + action).addEventListener('click', () => run(() => manageBatch(action)));
+}
+$('batch-close').addEventListener('click', () => $('batch-dialog').close());
+$('batch-dialog').addEventListener('cancel', event => {
+  if ($('batch-close').disabled) event.preventDefault();
 });
 $('agent-skill').addEventListener('click', () => run(openSkillDialog));
 $('skill-cancel').addEventListener('click', () => $('skill-dialog').close());
@@ -1064,15 +1037,18 @@ $('next').addEventListener('click', () => {
   run(() => refresh(true));
 });
 function searchNow() {
-  leaveExplore();
   state.offset = 0;
   run(() => refresh(true));
 }
 function scheduleSearch(event) {
-  leaveExplore();
   clearTimeout(searchTimer);
   state.load++;
   $('clear-query').hidden = !$('query').value.trim();
+  if (state.scope === 'question' && $('query').value.trim()) {
+    $('select-all').disabled = true;
+    status('按回车检索当前科研问题。');
+    return;
+  }
   if (!event.isComposing) searchTimer = setTimeout(searchNow, 160);
 }
 $('query').addEventListener('input', scheduleSearch);
@@ -1099,19 +1075,15 @@ function switchView(view) {
   $('recent').value = view === 'recent' ? '7' : '';
   $('without-analysis').checked = view === 'pending';
   $('search-field').value = '';
-  $('query-mode').value = 'expanded';
-  $('prefer-evidence').checked = false;
+  $('query-mode').value = 'literal';
   clearSearch();
 }
 $('clear-search').addEventListener('click', () => switchView('all'));
 document.querySelectorAll('[data-view]').forEach(button => {
   button.addEventListener('click', () => switchView(button.dataset.view));
 });
-for (const id of ['query-mode', 'search-field', 'prefer-evidence', 'recent', 'without-analysis']) {
-  $(id).addEventListener('change', () => {
-    if ($('search-field').value && $('query-mode').value === 'expanded') $('query-mode').value = 'literal';
-    searchNow();
-  });
+for (const id of ['query-mode', 'search-field', 'recent', 'without-analysis']) {
+  $(id).addEventListener('change', searchNow);
 }
 document.querySelectorAll('[data-scope]').forEach(button => {
   button.addEventListener('click', () => setScope(button.dataset.scope));

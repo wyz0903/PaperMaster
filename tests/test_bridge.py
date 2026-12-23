@@ -22,7 +22,7 @@ class BridgeIntegrationTests(unittest.TestCase):
 
     def run_connection(self, requests, executable=None):
         command = [str(executable)] if executable else [sys.executable, "-m", "papermaster"]
-        command.extend(["--library", str(self.library_path), "bridge"])
+        command.extend(["--library", str(self.library_path), "--desktop"])
         payload = "".join((item if isinstance(item, str) else json.dumps(item, ensure_ascii=False)) + "\n" for item in requests)
         working_directory = self.temporary.name if executable else Path(__file__).resolve().parents[1]
         result = subprocess.run(command, input=payload, capture_output=True, text=True, encoding="utf-8",
@@ -44,7 +44,7 @@ class BridgeIntegrationTests(unittest.TestCase):
     def test_catalog_filters_and_selection_use_the_same_records(self):
         filters = {"recent": 7, "without_analysis": True}
         replies = self.run_connection([
-            {"id": 1, "operation": "list", "arguments": {**filters, "fields": ["title", "year"]}},
+            {"id": 1, "operation": "search", "arguments": {**filters, "fields": ["title", "year"]}},
             {"id": 2, "operation": "search", "arguments": {**filters, "query": "energy", "fields": ["page"]}},
             {"id": 3, "operation": "search", "arguments": {**filters, "query": "energy", "ids_only": True}},
         ], executable=os.environ.get("PAPERMASTER_TEST_EXECUTABLE"))
@@ -84,17 +84,13 @@ class BridgeIntegrationTests(unittest.TestCase):
         self.assertEqual(replies[1]["result"]["title"], self.title)
         self.assertEqual(replies[1]["result"]["revision"], 1)
 
-    def test_mutation_persists_and_conflict_does_not_close_connection(self):
-        replies = self.run_connection([
-            {"id": "edit", "operation": "update", "arguments": {"identifier": "fixture", "changes": {"title": "Corrected title"}, "expected_revision": 1}},
-            {"id": "stale", "operation": "update", "arguments": {"identifier": "fixture", "changes": {"title": "Stale title"}, "expected_revision": 1}},
+    def test_catalog_connection_has_no_general_write_interface(self):
+        rejected, current = self.run_connection([
+            {"id": "edit", "operation": "update", "arguments": {"identifier": "fixture", "changes": {"title": "Other"}, "expected_revision": 1}},
             {"id": "current", "operation": "get", "arguments": {"identifier": "fixture"}},
         ])
-        self.assertEqual(replies[0]["result"]["revision"], 2)
-        self.assertIn("revision_conflict", replies[1]["error"])
-        self.assertEqual(replies[2]["result"]["title"], "Corrected title")
-        reopened = self.run_connection([{"id": "reopened", "operation": "get", "arguments": {"identifier": "fixture"}}])
-        self.assertEqual(reopened[0]["result"]["title"], "Corrected title")
+        self.assertIn("error", rejected)
+        self.assertEqual(current["result"]["title"], self.title)
 
     def test_end_of_input_exits_without_protocol_output(self):
         self.assertEqual(self.run_connection([]), [])
@@ -132,11 +128,13 @@ class BridgeIntegrationTests(unittest.TestCase):
             {"id": "chinese", "operation": "search", "arguments": {"query": "无源性分析", "ids_only": True}},
             {"id": "invalid", "operation": "read", "arguments": {"identifier": "fixture", "first": -1}},
             {"id": "alive", "operation": "stats"},
+            {"id": "original", "operation": "retrieve", "arguments": {"query": "evidence", "papers": ["fixture"]}},
         ], executable=os.environ["PAPERMASTER_TEST_EXECUTABLE"])
         self.assertEqual(replies[0]["result"]["title"], self.title)
         self.assertEqual(replies[1]["result"]["results"], ["fixture"])
         self.assertIn("error", replies[2])
         self.assertEqual(replies[3]["result"]["active_documents"], 1)
+        self.assertEqual(replies[4]["result"]["results"][0]["evidence"][0]["evidence_id"], "fixture:page:1")
 
 
 if __name__ == "__main__":

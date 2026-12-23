@@ -7,6 +7,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+
+from tests.records import analysis
 from unittest.mock import patch
 
 import pymupdf
@@ -28,27 +30,21 @@ class MaintenanceTests(unittest.TestCase):
                 document.new_page().insert_text((72, 72), "Evidence " + identifier)
                 document.save(source)
             self.library.import_pdf(source)
-        self.library.save_analysis("0001", {
-            "author": "Alice", "summary": "Control",
-            "sections": [{"evidence": [{"page": 1, "quote": "Evidence 0001", "evidence_id": "0001:page:1"}]}],
-        }, 1)
+        self.library.save_analysis("0001", analysis(self.library, "0001", "Control", "Alice"), 1)
         self.library.trash("0002", "Older paper")
 
     def run_command(self, *args, expected=0):
         path = os.environ.get("PAPERMASTER_TEST_EXECUTABLE")
         command = [path] if path else [sys.executable, "-m", "papermaster"]
-        result = subprocess.run([*command, "--library", str(self.root), *args], capture_output=True, timeout=30)
+        result = subprocess.run([*command, "--library", str(self.root), "library", *args], capture_output=True, timeout=30)
         self.assertEqual(result.returncode, expected, result.stderr or result.stdout)
         return json.loads(result.stdout or result.stderr)
 
     def test_snapshot_restores_all_records_history_and_evidence(self):
         backup, destination = self.workspace / "backup", self.workspace / "restored"
         destination.mkdir()
-        with self.library.connect() as db:
-            db.execute("INSERT INTO settings VALUES ('term_groups','[]')")
-            db.commit()
-            self.assertEqual(self.run_command("backup", "--output", str(backup))["files"], 2)
-        self.run_command("restore-backup", str(backup), "--destination", str(destination))
+        self.assertEqual(self.run_command("backup", "--output", str(backup))["files"], 2)
+        self.run_command("restore", str(backup), "--destination", str(destination))
         restored = Library(destination)
         for identifier in ("0001", "0002"):
             original = self.library.get(identifier)
@@ -99,20 +95,13 @@ class MaintenanceTests(unittest.TestCase):
         self.assertTrue(doctor(self.root)["ok"])
         self.assertEqual(self.library.get("0001")["revision"], 2)
 
-    def test_historical_objects_and_page_lists(self):
-        content = {"author": "Alice", "summary": "Control",
-                   "sections": [{"evidence": [{"pages": [1]}]}],
-                   "details": {"key_results": [{"pages": [1], "finding": "Result"}]}}
+    def test_doctor_checks_finding_evidence_against_the_original(self):
+        content = analysis(self.library, "0001", "Control")
+        content["details"][0]["evidence"][0]["quote"] = "Missing evidence"
         with self.library.connect() as db:
             db.execute("UPDATE analyses SET content=?", (json.dumps(content),))
             self.library._index(db, "0001")
-        self.assertTrue(doctor(self.root)["ok"])
-        content["details"]["key_results"][0]["pages"] = [2]
-        content["sections"][0]["evidence"].append({"page": 1, "quote": "Absent", "evidence_id": "0002:page:1"})
-        with self.library.connect() as db:
-            db.execute("UPDATE analyses SET content=?", (json.dumps(content),))
-            self.library._index(db, "0001")
-        self.assertEqual(doctor(self.root)["counts"], {"invalid_page": 1, "invalid_evidence_id": 1, "quote_mismatch": 1})
+        self.assertEqual(doctor(self.root)["counts"], {"invalid_analysis": 1})
 
     def test_copy_rejects_nested_and_external_paths(self):
         with self.assertRaises(ValueError):

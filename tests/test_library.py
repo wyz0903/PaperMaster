@@ -1,10 +1,10 @@
 """Behavior checks for source preservation and agent-facing library operations."""
 from pathlib import Path
-import json
 import tempfile
 import unittest
 
 from papermaster.library import Library
+from tests.records import add_paper, analysis
 
 
 class LibraryBehaviorTests(unittest.TestCase):
@@ -14,33 +14,11 @@ class LibraryBehaviorTests(unittest.TestCase):
         self.workspace = Path(self.temporary.name)
         self.library = Library(self.workspace / "managed")
 
-    def test_verify_sources_requires_matching_pages_and_preserves_revisions(self):
-        import pymupdf
-        source = self.workspace / "original.pdf"
-        with pymupdf.open() as document:
-            document.new_page().insert_text((72, 72), "Original evidence")
-            document.save(source)
-        identifier = self.library.import_pdf(source)["id"]
-        self.library.save_analysis(identifier, {"author": "Alice", "summary": "Study"}, 1)
-        record = self.library.get(identifier)
-        with self.library.connect() as db:
-            db.execute("UPDATE documents SET file_sha256=''")
-            db.execute("UPDATE analyses SET source_fingerprint=''")
-        managed = Path(record["file_path"])
-        with pymupdf.open() as document:
-            document.new_page().insert_text((72, 72), "Different evidence")
-            document.save(managed)
-        self.assertEqual(self.library.verify_sources()["errors"][0]["id"], identifier)
-        self.assertEqual(self.library.get(identifier)["analyses"][0]["source_fingerprint"], "")
-        managed.write_bytes(source.read_bytes())
-        self.assertEqual(self.library.verify_sources(), {"verified": 1, "analyses": 1, "errors": []})
-        self.assertEqual(self.library.get(identifier), record)
-        self.assertEqual(self.library.verify_sources()["verified"], 0)
-
-    def test_evidence_uses_the_current_document_and_physical_pages(self):
-        self.library.add({"id": "0001", "title": "Study"}, ["Evidence"])
+    def test_structured_results_require_the_source_and_physical_page(self):
+        add_paper(self.library, {"id": "0001", "title": "Study"}, ["Evidence"])
         for reference in ({"page": 2}, {"page": 1, "evidence_id": "0002:page:1"}):
-            content = {"author": "Alice", "summary": "Analysis", "details": [{"evidence": [reference]}]}
+            content = analysis(self.library, "0001", "Analysis")
+            content["details"][0]["evidence"][0].update(reference)
             with self.assertRaises(ValueError):
                 self.library.save_analysis("0001", content, 1)
         self.assertEqual(self.library.get("0001")["revision"], 1)
@@ -86,19 +64,21 @@ class LibraryBehaviorTests(unittest.TestCase):
         self.assertEqual(self.library.get("paper")["title"], "Corrected title")
 
     def test_replacing_analysis_preserves_historical_evidence(self):
-        self.library.add({"id": "paper", "title": "Study"}, ["Source"])
-        original = {"author": "Research agent", "summary": "Original interpretation", "sections": [{"evidence": [{"page": 1, "quote": "Source"}]}]}
+        add_paper(self.library, {"id": "paper", "title": "Study"}, ["Source"])
+        original = analysis(self.library, "paper", "Original interpretation")
         self.library.save_analysis("paper", original, 1)
-        self.library.save_analysis("paper", {"author": "Research agent", "summary": "New interpretation"}, 2)
+        self.library.save_analysis("paper", analysis(self.library, "paper", "New interpretation", "Research agent"), 2)
         self.assertEqual(self.library.history("paper")[0]["detail"]["previous_analysis"], original)
 
     def test_multiple_authors_coexist_and_same_author_updates(self):
-        self.library.add({"id": "paper", "title": "Study"}, ["Source"])
-        alice = {"author": "Alice", "summary": "Alice view", "sections": [{"heading": "Method", "text": "Alice marker"}]}
-        bob = {"author": "Bob", "summary": "Bob view", "sections": [{"heading": "Method", "text": "Bob marker"}]}
+        add_paper(self.library, {"id": "paper", "title": "Study"}, ["Source"])
+        alice = analysis(self.library, "paper", "Alice view", "Alice")
+        bob = analysis(self.library, "paper", "Bob view", "Bob")
+        alice["details"][0]["claim"] = "Alice marker"
+        bob["details"][0]["claim"] = "Bob marker"
         self.library.save_analysis("paper", alice, 1)
         self.library.save_analysis("paper", bob, 2)
-        self.library.save_analysis("paper", {"author": "Alice", "summary": "Alice revised"}, 3)
+        self.library.save_analysis("paper", analysis(self.library, "paper", "Alice revised", "Alice"), 3)
         record = self.library.get("paper")
         self.assertEqual(record["analysis_count"], 2)
         analyses = {item["author"]: item["content"] for item in record["analyses"]}
@@ -118,16 +98,6 @@ class LibraryBehaviorTests(unittest.TestCase):
         self.assertEqual(record["metadata"]["doi"], "10.48550/arXiv.1234.56789")
         self.assertEqual(self.library.search("1234.56789", scope="metadata")["results"][0]["id"], "paper")
 
-    def test_bilingual_search_returns_original_physical_page(self):
-        self.library.add({"id": "vibration", "title": "A control study"},
-                         ["Introduction", "无源性分析 uses an energy tank controller."])
-        for query in ("无源性", "energy tank"):
-            result = self.library.search(query, scope="fulltext")["results"][0]
-            self.assertEqual((result["id"], result["page"]), ("vibration", 2))
-        page = self.library.read("vibration", 2)["pages"][0]
-        self.assertIn("energy tank", page["text"])
-        self.assertEqual(page["evidence_id"], "vibration:page:2")
-
     def test_document_pagination_does_not_hide_less_repeated_sources(self):
         self.library.add({"id": "a", "title": "First study"}, ["controller evidence"] * 40)
         self.library.add({"id": "b", "title": "Second study"}, ["controller evidence"])
@@ -142,15 +112,6 @@ class LibraryBehaviorTests(unittest.TestCase):
             offset = next_offset
         self.assertEqual(set(identifiers), {"a", "b", "c"})
         self.assertEqual(len(identifiers), 3)
-
-    def test_imported_terminology_supports_cross_language_queries_and_literal_search(self):
-        self.library.add({"id": "paper", "title": "Control study"}, ["The controller preserves passivity."])
-        with self.library.connect() as db:
-            db.execute("INSERT INTO settings VALUES ('term_groups',?)", (json.dumps([["无源性", "passivity"]]),))
-        result = self.library.search("无源性", scope="fulltext")
-        self.assertEqual(result["results"][0]["id"], "paper")
-        self.assertIn("passivity", result["expanded_terms"])
-        self.assertEqual(self.library.search("无源性", scope="fulltext", literal=True)["results"], [])
 
     def create_pdf(self):
         import pymupdf
@@ -177,28 +138,18 @@ class LibraryBehaviorTests(unittest.TestCase):
     def test_search_without_searchable_tokens_returns_empty_result(self):
         self.library.add({"id": "paper", "title": "Study"}, ["Evidence"])
         result = self.library.search("???", scope="all")
-        self.assertEqual(result, {"query": "???", "scope": "all", "expanded_terms": [], "total": 0, "results": [], "next_offset": None})
+        self.assertEqual(result, {"query": "???", "scope": "all", "total": 0, "results": [], "next_offset": None})
 
-    def test_analysis_search_indexes_content_without_json_keys(self):
-        self.library.add({"id": "paper", "title": "Study"}, ["Evidence"])
-        self.library.save_analysis("paper", {
-            "author": "Research agent",
-            "summary": "Energy tank interpretation",
-            "sections": [{"heading": "Method", "text": "Passivity margin", "evidence": [{"page": 1, "quote": "Energy tank"}]}],
-            "details": [{"title": "Mechanism", "claim": "Independent time steps", "conditions": "Forward diffusion"}],
-        }, 1)
-        self.assertEqual(self.library.search("passivity", scope="analysis")["results"][0]["id"], "paper")
-        self.assertEqual(self.library.search("independent time steps", scope="analysis")["results"][0]["id"], "paper")
-        for structural in ("sections", "details", "schema_version", "pdf_sha256"):
-            self.assertEqual(self.library.search(structural, scope="analysis")["results"], [])
-
-    def test_analysis_requires_summary_and_list_fields(self):
-        self.library.add({"id": "paper", "title": "Study"})
-        with self.assertRaisesRegex(ValueError, "summary"):
-            self.library.save_analysis("paper", {"author": "Research agent", "content": "Free text"}, 1)
-        with self.assertRaisesRegex(ValueError, "sections"):
-            self.library.save_analysis("paper", {"author": "Research agent", "summary": "Interpretation", "sections": "Method"}, 1)
-        self.library.save_analysis("paper", {"author": "Research agent", "summary": "Interpretation"}, 1)
+    def test_analysis_indexes_claims_and_rejects_unstructured_notes(self):
+        add_paper(self.library, {"id": "paper", "title": "Study"}, ["Evidence"])
+        with self.assertRaisesRegex(ValueError, "structured analysis"):
+            self.library.save_analysis("paper", {"summary": "Note", "author": "A"}, 1)
+        content = analysis(self.library, "paper", "Energy tank interpretation")
+        content["details"][0].update(claim="Independent time steps", conditions="Passivity margin")
+        self.library.save_analysis("paper", content, 1)
+        for term in ("passivity", "independent time steps"):
+            self.assertEqual(self.library.search(term, scope="analysis")["results"][0]["id"], "paper")
+        self.assertEqual(self.library.search("pdf_sha256", scope="analysis")["total"], 0)
 
     def test_empty_analysis_has_no_search_entry(self):
         self.library.add({"id": "empty", "title": "Empty analysis"})
@@ -206,25 +157,25 @@ class LibraryBehaviorTests(unittest.TestCase):
         with self.library.connect() as db:
             self.assertEqual(db.execute("SELECT count(*) FROM analysis_fts WHERE document_id='empty'").fetchone()[0], 0)
 
-    def test_metadata_search_covers_translations_and_summary_without_analysis(self):
+    def test_catalog_indexes_only_authoritative_fields(self):
         self.library.add({"id": "translated", "title": "Original title",
                           "title_en": "Translated title marker",
                           "abstract_translations": [{"language": "en", "text": "Translation marker phrase"}],
                           "summary": "Summary marker phrase"})
         for query in ("Translated title marker", "Translation marker phrase", "Summary marker phrase"):
-            self.assertEqual(self.library.search(query, scope="metadata")["results"][0]["id"], "translated")
+            self.assertEqual(self.library.search(query, scope="metadata")["total"], 0)
 
     def test_search_returns_matching_metadata_and_analysis_snippets(self):
-        self.library.add({"id": "paper", "title": "Study", "abstract": "Unique bibliographic abstract phrase"})
-        self.library.save_analysis("paper", {"author": "Research agent", "summary": "Unique analysis interpretation phrase"}, 1)
+        add_paper(self.library, {"id": "paper", "title": "Study", "abstract": "Unique bibliographic abstract phrase"}, ["Evidence"])
+        self.library.save_analysis("paper", analysis(self.library, "paper", "Unique analysis interpretation phrase", "Research agent"), 1)
         metadata_hit = self.library.search("Unique bibliographic abstract phrase", scope="metadata")["results"][0]
         self.assertIn("Unique bibliographic abstract phrase", metadata_hit["snippet"])
         analysis_hit = self.library.search("Unique analysis interpretation phrase", scope="analysis")["results"][0]
         self.assertIn("Unique analysis interpretation phrase", analysis_hit["snippet"])
 
     def test_reindex_rebuilds_bibliographic_page_and_analysis_indexes(self):
-        self.library.add({"id": "paper", "title": "Indexed title"}, ["Indexed page evidence"])
-        self.library.save_analysis("paper", {"author": "Research agent", "summary": "Analysis marker"}, 1)
+        add_paper(self.library, {"id": "paper", "title": "Indexed title"}, ["Indexed page evidence"])
+        self.library.save_analysis("paper", analysis(self.library, "paper", "Analysis marker", "Research agent"), 1)
         with self.library.connect() as db:
             for table in ("metadata_fts", "page_fts", "analysis_fts"):
                 db.execute(f"DELETE FROM {table}")

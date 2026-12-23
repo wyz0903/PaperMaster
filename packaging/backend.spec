@@ -2,13 +2,17 @@ from pathlib import Path
 from PyInstaller.utils.hooks import copy_metadata
 
 root = Path(SPECPATH).parent
+models = root / '.build' / 'retrieval-models'
+resources = [(str(models / name), 'retrieval-models') for name in (
+    'encoder.json', 'encoder.onnx', 'reranker.json', 'reranker.onnx', 'LICENSE-BGE.txt', 'LICENSE-MiniLM.txt')]
+resources.append((str(root / 'packaging' / 'retrieval-models.md'), 'retrieval-models'))
 a = Analysis(
     [str(root / 'run.py')],
     pathex=[str(root)],
     hiddenimports=['papermaster.bridge', 'papermaster.updates'],
-    datas=copy_metadata('pymupdf'),
+    datas=copy_metadata('pymupdf') + resources,
     excludes=['PySide6', 'PyQt6', 'PyQt5', 'PySide2', 'tkinter', 'matplotlib', 'IPython', 'pytest',
-              'numpy', 'scipy', 'pandas', 'torch', 'fontTools', 'PIL', 'lxml', 'brotli', 'brotlicffi'],
+              'scipy', 'pandas', 'torch', 'fontTools', 'PIL', 'lxml', 'brotli', 'brotlicffi'],
 )
 pyz = PYZ(a.pure)
 agent = EXE(pyz, a.scripts, [], exclude_binaries=True, name='papermaster-agent', console=True)

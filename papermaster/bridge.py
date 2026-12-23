@@ -7,9 +7,8 @@ from .library import Library
 
 
 OPERATIONS = {
-    "stats", "list", "search", "discover", "get", "read", "import_pdf", "update", "save_analysis",
-    "duplicates", "trash", "restore", "history", "export_bibtex", "export_bundle", "replace_document",
-    "delete_documents", "empty_trash", "inspect_bundle", "import_bundle",
+    "stats", "search", "retrieve", "get", "read", "import_pdf", "export_bibtex",
+    "export_bundle", "inspect_bundle", "import_bundle", "analysis_plan", "import_analyses",
 }
 
 

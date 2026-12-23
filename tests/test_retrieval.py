@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from papermaster.library import Library, tokens
+from tests.records import add_paper, analysis
 
 
 class RetrievalTests(unittest.TestCase):
@@ -19,7 +20,7 @@ class RetrievalTests(unittest.TestCase):
                       "authors": ["Researcher"], "year": 2010 + number, "abstract": "机器人"}
             pages = ["Control", "Control"] if number % 3 != 0 else ["Other"]
             analyses = [{"author": "A", "summary": "Control"}] if number % 3 == 0 else []
-            self.library.add(record, pages, analyses)
+            add_paper(self.library, record, pages, analyses)
         self.library.trash("0008", "Retired")
         with self.library.connect() as db:
             db.execute("UPDATE documents SET created_at='2026-12-12T12:00:00+00:00'")
@@ -39,11 +40,11 @@ class RetrievalTests(unittest.TestCase):
 
     def test_reindex_preserves_metadata_precedence_and_page_ranking(self):
         self.assertEqual(tokens("ＦＴＳ5：模型预测 x_2 中"), "fts5 模型 型预 预测 x 2 中")
-        ranks = ("default", "evidence")
-        before = [self.library.search("Control", rank=rank) for rank in ranks]
+        scopes = ("all", "fulltext")
+        before = [self.library.search("Control", scope=scope) for scope in scopes]
         for _ in range(2):
             self.assertEqual(self.library.reindex(), {"documents": 9, "pages": 15, "analyses": 3})
-            self.assertEqual([self.library.search("Control", rank=rank) for rank in ranks], before)
+            self.assertEqual([self.library.search("Control", scope=scope) for scope in scopes], before)
         self.assertEqual(before[0]["results"][0]["match_source"], "metadata")
         self.assertEqual(before[1]["results"][0]["match_source"], "fulltext")
 
@@ -68,7 +69,7 @@ class RetrievalTests(unittest.TestCase):
             self.assertEqual(self.library.list(offset=30, **filters)["total"], 4)
             past = self.library.search("机器人", offset=30, **filters)
             self.assertEqual((past["total"], past["results"], past["next_offset"]), (4, [], None))
-            self.library.save_analysis("0002", {"author": "B", "summary": "Notes"}, 1)
+            self.library.save_analysis("0002", analysis(self.library, "0002", "Notes", "B"), 1)
             self.assertEqual(self.library.list(**filters)["total"], 3)
             self.assertEqual(self.library.search("机器人", **filters)["total"], 3)
 
@@ -107,33 +108,13 @@ class RetrievalTests(unittest.TestCase):
         for field, term in (("authors", "Alice"), ("venue", "Robotics"), ("doi", "10.1234/abc")):
             self.assertEqual(search(term, field=field, ids_only=True)["results"], ["A"])
         self.assertEqual(search("action chunking", phrase=True, scope="fulltext", field="title")["total"], 1)
-        for invalid in ({"field": "metadata"}, {"rank": "bad"}):
-            with self.assertRaises(ValueError):
-                search("test", **invalid)
-
-    def test_evidence_ranking_preserves_page_identity_and_continuation(self):
-        query = "Control"
-        normal = self.library.search(query)
-        results = self.library.search(query, rank="evidence", fields="page,evidence_id,match_source")
-        self.assertEqual(results["total"], normal["total"])
-        self.assertEqual(normal["results"][0]["match_source"], "metadata")
-        self.assertEqual(results["results"][0]["match_source"], "fulltext")
-        identifiers = []
-        for offset in range(0, results["total"], 2):
-            identifiers.extend(self.library.search(query, rank="evidence", ids_only=True,
-                                                   limit=2, offset=offset)["results"])
-        self.assertEqual(identifiers, [item["id"] for item in results["results"]])
-        for hit in results["results"]:
-            if hit["page"]:
-                page = self.library.read(hit["id"], hit["page"])["pages"][0]
-                self.assertEqual(hit["evidence_id"], page["evidence_id"])
-            else:
-                self.assertNotIn("evidence_id", hit)
+        with self.assertRaises(ValueError):
+            search("test", field="metadata")
 
     def test_chinese_phrase_requires_consecutive_tokens(self):
         self.library.add({"id": "A", "title": "在轨装配"}, ["在轨装配与控制"])
         self.library.add({"id": "B", "title": "装配"}, ["装配 轨装 在轨"])
-        self.assertEqual(self.library.search("在轨装配", literal=True, scope="fulltext")["total"], 2)
+        self.assertEqual(self.library.search("在轨装配", scope="fulltext")["total"], 2)
         result = self.library.search("在轨装配", phrase=True, scope="fulltext", ids_only=True)
         self.assertEqual(result["results"], ["A"])
 
@@ -183,7 +164,7 @@ class RetrievalTests(unittest.TestCase):
 
         def on_query(statement):
             if statement.startswith("SELECT d.id") and not changes:
-                changes.append(writer.save_analysis("0002", {"author": "B", "summary": "Updated"}, 1))
+                changes.append(writer.save_analysis("0002", analysis(writer, "0002", "Updated", "B"), 1))
 
         @contextmanager
         def reader():

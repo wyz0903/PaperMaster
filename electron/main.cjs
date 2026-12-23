@@ -66,6 +66,7 @@ let backend;
 let window;
 let busy = false;
 let sharedBundle = null;
+let analysisBatch = null;
 let latestUpdate = null;
 let startupUpdateTimer = null;
 
@@ -87,7 +88,7 @@ function serializeUpdate(info) {
 
 const root = path.resolve(__dirname, '..');
 const page = pathToFileURL(path.join(__dirname, 'index.html')).href;
-const operations = new Set(['stats', 'list', 'search', 'discover', 'get', 'read']);
+const operations = new Set(['stats', 'search', 'retrieve', 'get', 'read']);
 
 function agentExecutable() {
   return path.join(process.resourcesPath, 'papermaster-agent', 'papermaster-agent.exe');
@@ -103,7 +104,7 @@ function agentSkillInfo() {
   const quote = value => "'" + value.replaceAll("'", "''") + "'";
   const instructions = [
     '为当前客户端安装或更新 PaperMaster。已有安装时沿用原目录，每个客户端保留一份。',
-    '以下 PowerShell 命令用于 Codex。Claude Code 请将 .agents 改为 .claude。',
+    '以下 PowerShell 命令用于 Codex。Claude Code 请将 .agents 改为 .claude，Antigravity 请沿用已配置的技能目录。',
     "$skills = Join-Path $HOME '.agents\\skills'  # Codex",
     '',
     'New-Item -ItemType Directory -Force -Path $skills | Out-Null',
@@ -111,7 +112,7 @@ function agentSkillInfo() {
     '$env:PAPERMASTER_EXE = ' + quote(executable),
     "[Environment]::SetEnvironmentVariable('PAPERMASTER_EXE', $env:PAPERMASTER_EXE, 'User')",
     '& $env:PAPERMASTER_EXE --version',
-    '& $env:PAPERMASTER_EXE stats',
+    '& $env:PAPERMASTER_EXE library status',
     '',
     '核对版本和文献库目录。若已有 papermaster 命令，确认它指向上述程序。',
     '',
@@ -133,7 +134,7 @@ async function initialize() {
   const libraryIndex = process.argv.indexOf('--library');
   const libraryArguments = libraryIndex >= 0 ? ['--library', process.argv[libraryIndex + 1]] : [];
   const command = app.isPackaged ? agentExecutable() : path.join(root, '.venv', 'Scripts', 'python.exe');
-  const arguments_ = app.isPackaged ? [...libraryArguments, 'bridge'] : ['-m', 'papermaster', ...libraryArguments, 'bridge'];
+  const arguments_ = app.isPackaged ? [...libraryArguments, '--desktop'] : ['-m', 'papermaster', ...libraryArguments, '--desktop'];
   backend = new Backend(command, arguments_, { cwd: app.isPackaged ? path.dirname(command) : root });
 
   ipcMain.handle('database', (event, operation, arguments_) => {
@@ -179,6 +180,36 @@ async function initialize() {
     if (target.canceled) return false;
     await fs.writeFile(target.filePath, text, 'utf8');
     return true;
+  });
+  ipcMain.handle('analysis-batch', async (event, action, limit, identifiers) => {
+    validateSender(event);
+    if (busy) throw new Error('已有操作正在进行。');
+    busy = true;
+    try {
+      if (action === 'apply') {
+        if (!analysisBatch) throw new Error('请先打开批次并预览结果。');
+        const approved = analysisBatch;
+        analysisBatch = null;
+        return await backend.request('import_analyses', { ...approved, apply: true });
+      }
+      if (!['create', 'preview'].includes(action)) throw new Error('请选择批次操作。');
+      const create = action === 'create';
+      if (create && identifiers && (!Array.isArray(identifiers) || identifiers.some(id => typeof id !== 'string'))) {
+        throw new Error('请选择文献。');
+      }
+      if (create && (!Number.isSafeInteger(limit) || limit < 1)) throw new Error('请填写每批篇数。');
+      const selected = await dialog.showOpenDialog(window, {
+        title: create ? '选择空文件夹保存分析任务' : '选择含有 plan.json 的批次文件夹',
+        properties: ['openDirectory', 'createDirectory'],
+      });
+      if (selected.canceled) return null;
+      analysisBatch = null;
+      const folder = selected.filePaths[0];
+      if (create) return await backend.request('analysis_plan', { limit, output: folder, identifiers });
+      const report = await backend.request('import_analyses', { folder });
+      if (report.ready.length) analysisBatch = { folder, identifiers: report.ready };
+      return { ...report, folder };
+    } finally { busy = false; }
   });
   ipcMain.handle('share-export', async (event, identifiers) => {
     validateSender(event);
@@ -331,9 +362,11 @@ async function initialize() {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: '文件', submenu: [
       { label: '导入文献…', accelerator: 'CmdOrCtrl+O', click: () => window.webContents.send('shortcut', 'import') },
-      { label: '导入共享包…', accelerator: 'CmdOrCtrl+Shift+O', click: () => window.webContents.send('shortcut', 'share') },
-      { label: '导出所选共享包…', accelerator: 'CmdOrCtrl+Shift+E', click: () => window.webContents.send('shortcut', 'export-share') },
-      { label: '导出全部共享包…', click: () => window.webContents.send('shortcut', 'export-all') },
+      { label: '共享包', submenu: [
+        { label: '导入共享包…', accelerator: 'CmdOrCtrl+Shift+O', click: () => window.webContents.send('shortcut', 'share') },
+        { label: '导出所选共享包…', accelerator: 'CmdOrCtrl+Shift+E', click: () => window.webContents.send('shortcut', 'export-share') },
+        { label: '导出全部共享包…', click: () => window.webContents.send('shortcut', 'export-all') },
+      ] },
       { type: 'separator' },
       { role: 'quit', label: '退出' },
     ] },
