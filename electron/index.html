@@ -211,7 +211,7 @@
         <button id="batch-create" class="button" type="button">创建任务…</button>
         <button id="batch-preview" class="button" type="button">打开批次…</button>
       </div>
-      <p class="skill-note">默认优先选取未分析的新论文。勾选文献可重新分析，导入后更新同一作者的本地结果。将任务文件 plan.json 交给智能体，结果写入同一批次的 results 文件夹。创建任务不会调用模型。</p>
+      <p class="skill-note">默认优先选取未分析的新论文。勾选文献可重新分析，导入后更新同一作者的本地结果。将 plan.json 交给智能体，分析写入 results，可选的独立抽查写入 reviews。创建任务不会调用模型。</p>
       <div id="batch-report" class="share-section" aria-live="polite"></div>
     </div>
     <footer class="share-footer">

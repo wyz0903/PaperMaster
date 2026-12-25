@@ -1,12 +1,12 @@
-# PaperMaster 1.0
+# PaperMaster 1.1
 
 PaperMaster is a personal scientific knowledge base for research agents. One local Windows library serves multiple research projects. The Simplified Chinese desktop and the command line share the same catalog, source evidence and structured findings.
 
 ## Install
 
-Run `PaperMaster-1.0.0-win-x64-setup.exe` on 64-bit Windows. The default installation directory is `%LOCALAPPDATA%\Programs\PaperMaster`. The installer includes the desktop, command line, two offline retrieval models and the portable agent skill. A new installation creates a personal library under `%USERPROFILE%\PaperMasterLibrary`.
+Run `PaperMaster-1.1.0-win-x64-setup.exe` on 64-bit Windows. The default installation directory is `%LOCALAPPDATA%\Programs\PaperMaster`. The installer includes the desktop, command line, two offline retrieval models and the portable agent skill. A new installation creates a personal library under `%USERPROFILE%\PaperMasterLibrary`.
 
-Version 1.0 uses database schema 4 and share bundle version 2. The installer leaves existing data untouched. Keep an older database separate and choose a new library with `PAPERMASTER_LIBRARY` before starting 1.0, or use a database already prepared for this release.
+Version 1.1 uses database schema 4 and share bundle version 2. Existing findings remain available. Create new task folders with version 1.1 for ordered explanations and independent review. Use `PAPERMASTER_LIBRARY` to select a different library before starting the application.
 
 Open the desktop Help menu for the skill package and installation instructions. The command-line executable is `<InstallDir>\resources\papermaster-agent\papermaster-agent.exe`. PowerShell can invoke it through `& $env:PAPERMASTER_EXE`. The [command reference](docs/agent-usage.md) uses `papermaster` for the same executable.
 
@@ -19,12 +19,13 @@ Open the desktop Help menu for the skill package and installation instructions. 
 | Locate known terms | Select catalog, original text or analysis and type terms | `search "terms" --phrase` |
 | Inspect evidence | Open a matching page or follow a finding to the original | `read ID --first N` |
 | Prepare analysis | Select papers or choose a batch size in the analysis panel | `batch plan --output FOLDER` |
-| Review and save | Open the task folder and confirm valid results | `batch import FOLDER`, then add `--apply` |
-| Inspect findings | Use the analysis tab and follow direct premises | `findings ID "English question"` |
+| Assess a sample | Inspect review issues in the batch preview | `batch review FOLDER ID`, then `--report` after assessment |
+| Save findings | Open the task folder and confirm valid results | `batch import FOLDER`, then add `--apply` |
+| Understand a paper | Read the explanation, expand supporting findings and follow evidence | `findings ID` or `findings ID "English question"` |
 | Exchange papers | Choose the share bundle submenu under File | `share export`, `share import` |
 | Recover the library | Use the command line for separate snapshots | `library backup`, `library restore` |
 
-Task preparation writes instructions and a selection of papers. The assigned agent reads the sources and writes English findings to the batch folder. Model selection and account use remain with that agent. The full library, including managed source files, stays separate from the application and installer.
+The assigned agent explains the problem, the main idea and how the method or argument works in English. Each step points to original evidence. Optional [independent review](docs/agent-usage.md#independent-review) tests whether another reader can reconstruct the reasoning. Model selection and account use remain with the agent. The library and batch folders stay separate from the installer.
 
 [Application design](docs/application-design.md) · [Command reference](docs/agent-usage.md) · [License](LICENSE)
 

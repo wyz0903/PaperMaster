@@ -183,9 +183,10 @@ class ShareImportTests(unittest.TestCase):
         self.assertEqual(writer.stats()["active_documents"], 0)
 
     def test_portable_references_preserve_quotes_and_rebind_on_import_and_merge(self):
-        analysis = {"author": "A", "summary": "Observation",
+        analysis = {"author": "A", "summary": "Observation", "explanation": ["event"],
                     "generator": {"editorial_review": {"changes": "weeks/results.json"}},
-                    "details": [{"detail_id": "event", "claim": "Observation", "attribution": "authors", "evidence": [
+                    "details": [{"detail_id": "event", "question": "What happened?", "claim": "Observation",
+                                 "attribution": "authors", "evidence": [
                         {"page": 1, "evidence_id": "0001:page:1", "quote": "0001-D01 in text"}]}]}
         path, key = self.create_document(self.source, "0001", "Observation", "0001-D01 in text", analyses=[analysis])
         metadata = self.source.get("0001")["metadata"] | {
@@ -211,7 +212,9 @@ class ShareImportTests(unittest.TestCase):
             preview = receiver.inspect_bundle(bundle)["documents"][0]
             choices = {key: {**preview["existing"], "resolution": "keep-both"}} if preview["existing"] else {}
             self.assertEqual(receiver.import_bundle(bundle, choices)["errors"], 0)
-            detail = receiver.get("0002")["analyses"][0]["content"]["details"][0]
+            received = receiver.get("0002")["analyses"][0]["content"]
+            self.assertEqual(received["explanation"], ["event"])
+            detail = received["details"][0]
             self.assertEqual(detail["detail_id"], "event")
             self.assertEqual(detail["evidence"][0]["evidence_id"], "0002:page:1")
             self.assertEqual(detail["evidence"][0]["quote"], "0001-D01 in text")

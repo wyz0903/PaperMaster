@@ -1,4 +1,4 @@
-# PaperMaster 1.0 command reference
+# PaperMaster 1.1 command reference
 
 Run `papermaster --version` and `papermaster library status` to identify the executable and database. PowerShell can use `& $env:PAPERMASTER_EXE`. Keep leading zeros in document identifiers. Use `--library DIRECTORY` before the command to override `PAPERMASTER_LIBRARY` or the default directory `%USERPROFILE%\PaperMasterLibrary`.
 
@@ -12,7 +12,8 @@ Run `papermaster --version` and `papermaster library status` to identify the exe
 | Known terms | `search "terms" --scope fulltext --phrase` |
 | Current catalog | `search --recent 7 --without-analysis --ids-only` |
 | Bibliographic fields | `show ID... --fields title,authors,year,doi,revision` |
-| Structured findings | `findings ID "English question"` |
+| Scientific explanation | `findings ID` |
+| Specific findings | `findings ID "English question"` |
 
 Use the original question with `retrieve`. Add `--problem`, `--mechanism` or `--constraints` for known aspects. Use `--keywords` for distinctive technical terms. Retain required tolerances. The local index ranks bibliographic fields and original passages. A query can return up to ten papers and three excerpts per paper within 16,000 response bytes. Use `--limit` and `--evidence` for smaller responses. Repeat `--paper` to restrict the search. Omit `--require` for conceptual matches.
 
@@ -20,19 +21,49 @@ Read up to 20 consecutive physical pages. Page numbering starts at one. The prim
 
 Omit the search query to browse. Use `--status trashed` for the recycle bin. Search matches all terms or an ordered `--phrase`. Choose `--scope all|metadata|fulltext|analysis` or require a field with `--field title|authors|doi|venue|abstract`. The year is available as an output field. Search accepts `--recent DAYS`, `--without-analysis`, `--limit`, `--offset` and either `--fields NAMES` or `--ids-only`. Continue at `next_offset`. A search hit identifies its origin through `match_source`. Use `show ID... --analyses` for the complete structured records, including shared results.
 
-Use `findings ID` for the summary, coverage and named findings. An English question ranks up to three findings together with their immediate premises. `findings ID --finding NAME` returns a named finding, its basis and dependent findings. Local results take precedence over shared ones. Check the original before citing a conclusion.
+Read `findings ID` for the idea, ordered explanation, page references and gaps. An empty `explanation` means only individual findings were recorded. An English question ranks up to three findings with their immediate premises. Use `findings ID --finding NAME` for original quotations, direct premises and dependent findings. Local results take precedence over shared ones. Check the original before citing a conclusion.
 
 ## Structured analysis batches
 
-1. Preview recent papers with `batch plan --limit 20`. Use `batch plan --paper ID --output FOLDER` for a specific paper or repeat `--paper` for several. Use `batch plan --limit 20 --output FOLDER` for the next batch. Explicit identifiers allow a new analysis of a current paper. Importing a revision updates the same author's local result. Choose an empty folder. It contains `plan.json` and `results/`.
-2. Work on the assigned papers in that folder. Match `show ID --fields file_sha256` to the task's `pdf_sha256`. Inspect the original. Write one file at `results/ID.json` per paper.
-3. Preview with `batch import FOLDER`. Resume `waiting` papers and correct individual `errors`. Review the `ready` results. Use `batch import FOLDER --apply` to save valid results when authorized. Repeating the command skips `current` papers. A plan leaves papers available for selection until import. Finish the existing folder before creating another one.
+1. Use `batch plan --limit 20 --output FOLDER` for recent unanalysed papers. For selected papers use `batch plan --paper ID --output FOLDER` and repeat `--paper` as needed. Omit `--output` to preview. Choose an empty folder for a new plan. Resume existing tasks in their original folder.
+2. Read `plan.json`. Match `show ID --fields file_sha256` to the assigned `pdf_sha256`. Inspect the full argument, including figures and equations. Write one English result to `results/ID.json` per paper. Preserve leading zeros and the original language of quotations.
+3. Run `batch import FOLDER` to preview. Check `gaps`, `unreviewed`, `reviews` and `errors`. Complete `waiting` papers and revise individual results. When authorized, `batch import FOLDER --apply` saves the ready papers and skips completed tasks. Reanalysing a selected paper updates the same author's local result.
 
-Use JavaScript Object Notation (JSON). Include `author`, `extracted_on` (YYYY-MM-DD), the assigned `pdf_sha256`, `summary`, `coverage.inspected_pages` (a list of physical page numbers) and `details` (a list of findings). Use `coverage.gaps` for unresolved issues. Keep the analysis in English and quotations in their original language.
+### Explain the contribution
 
-Explain the scientific problem, the authors' central idea and how the argument supports their conclusion. For experiments, describe what changed, what remained controlled and which alternatives remain plausible. Include data, architecture and quantities where they affect interpretation. For a proof, connect assumptions to the decisive step. For reviews, distinguish the authors' synthesis from the studies they cite.
+Start with the obstacle and the insight that changes how the problem can be approached. Select and combine the questions that matter for this paper.
 
-Each finding needs a `claim`, an `attribution` and an `evidence` array. Use `authors`, `author interpretation`, `cited study` (include `reference`) or `agent inference`. Each evidence entry needs a physical `page` and an exact `quote` from the primary text. Comparison collapses whitespace. Add `conditions` where needed. Give a supporting finding a unique local `detail_id` and list that name in the dependent finding's `basis` array. Explain the connection in the claim.
+- How does a representative input reach the output? Trace the architecture, what each component consumes and produces, how the parts interact and why the design addresses the obstacle. Explain differences between learning and use when relevant.
+- Which assumption enables the decisive inference? What does the argument establish, and where would it fail?
+- How was the phenomenon observed? Which comparison distinguishes competing explanations? What remains confounded?
+- How does the synthesis reconcile or explain divergent studies? Which claims come from the cited studies?
+- How does a resource's construction shape the conclusions one can draw with it?
+
+Use the decisive test, observation, proof or counterexample to establish the scope of the explanation. Preserve measurements, conditions and uncertainties that change the conclusion. Attribute proposed rationales and independent inferences explicitly.
+
+### Write the result
+
+Use JavaScript Object Notation (JSON) with `author`, `extracted_on` (YYYY-MM-DD), `pdf_sha256`, `summary`, `explanation`, `details` and `coverage`.
+
+| Field | Content |
+| --- | --- |
+| `summary` | The problem, obstacle and central insight in connected prose. |
+| `explanation` | An ordered array of unique `detail_id` strings. Each referenced finding asks a paper-specific `question` and answers it in the `claim`. Read them in sequence to check that the reasoning is complete. |
+| `details` | All findings, including supporting observations. Each has a `claim`, `attribution` and `evidence` array. Give referenced findings a unique string `detail_id`. |
+| `coverage` | List inspected physical page numbers in `inspected_pages` and unresolved questions as strings in `gaps`. |
+
+Use `authors`, `author interpretation`, `cited study` (include `reference`) or `agent inference` for attribution. Add `conditions` when needed. Use `basis` to identify the direct supporting findings by their local identifiers. Explain their relevance in the claim. The sequence in `explanation` sets reading order. A supporting finding can appear anywhere in `details`.
+
+Each evidence entry contains a physical `page` and an exact `quote` from that page. Comparison collapses whitespace. Cite all pages needed for a connection. Add a `locator` such as `Figure 2` or `Equation 4` alongside a caption or accompanying text. Verify visual details in the file.
+
+## Independent review
+
+Review a sample when assessing the quality of an extraction. Use a fresh reader and a reviewer familiar with the original.
+
+1. Before opening the analysis, write `reviews/ID.json` with `pdf_sha256` and a `questions` array. Give each entry a `question`, an `expected` answer and original `evidence` entries. Ask what connects the decisive steps, why the idea works and what limits its use. The reviewer can cite pages the extractor missed.
+2. Give the reader only the output of `batch review FOLDER ID`. It uses the candidate result, or the stored analysis for a selected paper without a candidate. Have the reader reconstruct the reasoning from the explanation and consult supporting findings for evidence. Ask them to identify anything the material leaves open.
+3. Compare the answers with both the analysis and the paper. Add the returned `review_id` and the `reviewer` name to the review file. For each question record the reader's `answer`, a `verdict` and a `reason` identifying the relevant step or omission. Choose `supported` for a grounded answer, `partial` for incomplete reasoning, `missing` for absent information and `contradicted` for a conflict with the paper.
+4. Run `batch review FOLDER ID --report`. Correct flagged explanations and repeat the review after changes. Reviewed candidates require support for every sampled answer before import. Papers without a review file remain eligible as `unreviewed`. A saved `assessment` identifies the reviewer and sampled questions. Detailed answers and judgments stay in the task folder.
 
 ## Manage records
 

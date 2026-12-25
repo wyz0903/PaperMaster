@@ -57,17 +57,21 @@ def parser():
     update.add_argument("id")
     update.add_argument("--changes", type=Path, required=True, help="JSON file containing changed fields")
     update.add_argument("--revision", type=int, required=True)
-    batch = commands.add_parser("batch", help="Prepare analysis tasks and import structured findings")
+    batch = commands.add_parser("batch", help="Prepare, review and import scientific explanations")
     batches = batch.add_subparsers(dest="operation", required=True)
     plan = batches.add_parser("plan", help="Select recent or requested papers")
     selection = plan.add_mutually_exclusive_group()
     selection.add_argument("--limit", type=int, default=20, help="Number of recent papers to select (default 20)")
     selection.add_argument("--paper", action="append", help="Select a paper by identifier, repeat for more")
     plan.add_argument("--output", type=Path, help="Write tasks to a new or empty folder")
+    review = batches.add_parser("review", help="Prepare independent questions for a reader of the analysis")
+    review.add_argument("folder", type=Path)
+    review.add_argument("id")
+    review.add_argument("--report", action="store_true", help="Summarize reviewer judgments and missing reasoning")
     batch = batches.add_parser("import", help="Preview results and list outstanding tasks")
     batch.add_argument("folder", type=Path)
     batch.add_argument("--apply", action="store_true", help="Save each valid result to the library")
-    findings = commands.add_parser("findings", help="Inspect a paper's latest structured analysis")
+    findings = commands.add_parser("findings", help="Read the central idea and ordered explanation of a paper")
     findings.add_argument("id")
     selection = findings.add_mutually_exclusive_group()
     selection.add_argument("question", nargs="?", help="Rank findings for an English question")
@@ -156,7 +160,7 @@ def main():
             if value.get("ok") is False:
                 raise SystemExit(1)
             return
-        read_only = command in {"retrieve", "read", "findings", "batch plan"} or (
+        read_only = command in {"retrieve", "read", "findings", "batch plan", "batch review"} or (
             command == "batch import" and not args.apply) or (command == "library index" and not args.rebuild)
         library = Library(args.library, read_only=read_only)
         if command == "library status":
@@ -202,6 +206,9 @@ def main():
             value = library.update(args.id, json.loads(args.changes.read_text(encoding="utf-8-sig")), args.revision)
         elif command == "batch plan":
             value = library.analysis_plan(args.limit, args.output, args.paper)
+        elif command == "batch review":
+            from .batches import review_paper
+            value = review_paper(library, args.folder, args.id, args.report)
         elif command == "batch import":
             value = library.import_analyses(args.folder, args.apply)
         elif command == "findings":

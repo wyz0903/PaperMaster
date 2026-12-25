@@ -1,4 +1,4 @@
-# PaperMaster 1.0 application design
+# PaperMaster 1.1 application design
 
 The primary unit is a version of a paper. The library preserves the source, locates relevant passages and stores interpretations that an agent can trace to those passages. A paper becomes searchable at import. Analysis can follow when a research task warrants it.
 
@@ -10,10 +10,11 @@ The primary unit is a version of a paper. The library preserves the source, loca
 | Locate a known record or citation | PaperMaster matches words, phrases and bibliographic fields. | Catalog, `search`, `show` | Documents and full-text indexes |
 | Inspect a claim | PaperMaster supplies original text, inspected pages and attributed findings. | Details, `read`, `findings` | Physical pages, original file and structured records |
 | Acquire and correct records | PaperMaster manages identity, duplicate files and versions. | Import, `update`, `replace`, `trash`, `restore` | Managed files, bibliographic fields and change history |
-| Produce knowledge | PaperMaster prepares assignments and checks results. The chosen agent reads and interprets each paper. | Analysis panel, `batch plan`, `batch import` | A local batch folder and one transaction per saved result |
+| Explain a contribution | The assigned agent reconstructs the idea and reasoning. PaperMaster checks sources and references. | Analysis panel, `batch plan`, `batch import` | One source-bound analysis per local author and paper |
+| Evaluate an explanation | A reviewer derives questions from the original and compares another reader's answers against it. | `batch review`, batch preview | Review files in the batch folder and the scope of accepted reviews in the library |
 | Exchange or recover data | The owner selects the papers or an entire library. | File menu, `export`, `share`, `library` | BibTeX citations, share bundles and backups |
 
-The same collection serves all projects. Research questions, relevance to a current task and model account settings stay outside paper records. The desktop uses Simplified Chinese. Analyses use English with original quotations.
+The same collection serves all projects. Project relevance, search history and model account settings stay outside paper records. The desktop uses Simplified Chinese. Analyses use English with original quotations.
 
 ## Storage and retrieval
 
@@ -21,7 +22,15 @@ SQLite schema 4 stores document identity, bibliographic fields, source provenanc
 
 The catalog indexes authoritative bibliographic text, related version identifiers, original pages and the content of findings. A research question uses a separate derived index over bibliographic fields and original passages. Local lexical and semantic rankings select papers. A position in a paper is a one-based physical page. Source excerpts follow file order. Stored corrections and optical character recognition are available as supplements. The original file remains available for visual inspection.
 
-A structured analysis identifies the author, date, source fingerprint and inspected pages. Each finding contains a claim, attribution and evidence. A named finding may support another through a local, acyclic reference. A question about a paper ranks findings using the text of their immediate premises. The detail view also displays dependent findings. Local analyses take precedence over shared ones.
+## Scientific knowledge
+
+An agent reading an unfamiliar paper should be able to explain the authors' insight, reconstruct the method or argument and identify where the conclusions apply. Each analysis has three connected parts.
+
+1. The summary states the problem, obstacle and central insight.
+2. The explanation orders references to findings. Each step answers a question specific to the paper, preserving the authors' reasoning in prose. A method may trace inputs, component interactions and output. A proof can follow a critical assumption, a construction and its consequences. An observational study can connect a measurement to competing accounts. A synthesis can explain divergent conclusions. A single paper can combine these approaches.
+3. Findings carry attribution, conditions and quotations from one or more physical pages. An optional locator identifies a figure, table or equation. Direct premises form an acyclic set of references independent of reading order. Supporting measurements and comparisons remain available without interrupting the explanation.
+
+The command line and desktop resolve the same ordered references. Each finding is stored once. The catalog indexes scientific questions and claims alongside conditions, quotations and locators. A question within a paper ranks findings with their immediate premises. The returned results include any direct premises outside the ranked set. Local analyses take precedence over shared ones.
 
 ## Analysis batches
 
@@ -30,11 +39,19 @@ The plan records paper identifiers, titles, publication years, revisions, source
 | State | Meaning | Next action |
 | --- | --- | --- |
 | Waiting | The output file is absent. | Assign or resume this paper. |
-| Ready | The result, source, revision and quoted passages agree. | Inspect and confirm import. |
-| Needs attention | A record changed or a result failed a source or structure check. | Correct the result or prepare a fresh task. |
-| Current | The library contains structured findings for this version. | Skip automatic assignment. Use explicit selection for a new reading. |
+| Ready | The source, revision, references and quotations agree. Any supplied review supports all sampled answers. | Inspect gaps and review status before import. |
+| Needs attention | A record changed, validation failed or a review needs work. | Correct the result, repeat the review or prepare a fresh task. |
+| Current | The library contains findings for this version. | Select the paper explicitly to revisit it. A record without an ordered explanation retains its individual findings. |
 
 An import commits each paper separately and updates search entries, revision and change history. The desktop limits writes to identifiers in the selected preview. Repeated imports skip completed papers. Separate plans can select the same outstanding papers until import. Resume a folder before starting another automatic selection.
+
+## Quality assessment
+
+Structural validation checks source identity, inspected pages, exact quotations, attribution, reading order and premise references. A caption can locate a diagram. The reviewer inspects the actual diagram to confirm its interpretation.
+
+For [independent review](agent-usage.md#independent-review), derive questions directly from the paper. A reviewer might ask which information crosses a component boundary and why that connection matters, which premise enables the key inference, or whether a comparison isolates the proposed cause. The answer key can cite pages the extractor overlooked. A fresh reader receives the questions and the analysis without original quotations, reference answers or grades.
+
+The reviewer judges whether each answer can be reconstructed from the analysis and agrees with the original. PaperMaster validates the cited pages, binds the review to the paper, analysis and question set, and reports incomplete, missing or contradicted reasoning with its page references. Any change to the analysis or answer key requires reassessment. The library records the reviewer and the sampled questions on successful import. The catalog excludes assessment material. Unsampled results retain their unreviewed status.
 
 ## Desktop and maintenance
 

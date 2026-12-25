@@ -68,7 +68,9 @@ class CliTests(unittest.TestCase):
             self.write_json(f"tasks/results/{task['id']}.json", {
                 "author": "Research agent", "summary": "Observed event", "extracted_on": "2026-12-23",
                 "pdf_sha256": task["pdf_sha256"], "coverage": {"inspected_pages": [1]},
+                "explanation": ["event"],
                 "details": [{"claim": "First observation.", "detail_id": "event", "attribution": "authors",
+                             "question": "What changed in the first observation?",
                              "evidence": [{"page": 1, "quote": "first observation"}]}],
             })
         preview = json.loads(self.run_cli("batch", "import", str(folder), expected=3).stdout)
@@ -98,6 +100,28 @@ class CliTests(unittest.TestCase):
         report = json.loads(self.run_cli("batch", "import", str(folder), "--apply", expected=3).stdout)
         self.assertEqual([item["id"] for item in report["errors"]], ["0003", "0002"])
         self.assertIn("Record changed", report["errors"][1]["error"])
+
+    def test_review_existing_paper_without_rewriting_it(self):
+        source = self.create_pdf("review.pdf", "Momentum carries the signal.")
+        key = json.loads(self.run_cli("import", str(source)).stdout)["id"]
+        library = Library(self.root)
+        content = analysis(library, key, "Momentum transmits the signal.")
+        library.save_analysis(key, content, 1)
+        folder = self.workspace / "audit"
+        self.run_cli("batch", "plan", "--paper", key, "--output", str(folder))
+        question = {"question": "What carries the signal?", "expected": "Momentum",
+                    "evidence": [{"page": 1, "quote": "Momentum carries the signal."}]}
+        review = {"pdf_sha256": content["pdf_sha256"], "questions": [question]}
+        self.write_json(f"audit/reviews/{key}.json", review)
+        packet = json.loads(self.run_cli("batch", "review", str(folder), key).stdout)
+        self.assertEqual(packet["questions"], [question["question"]])
+        self.assertNotIn("expected", packet)
+        review.update(review_id=packet["review_id"], reviewer="Examiner")
+        question.update(answer="Momentum", verdict="supported", reason="The carrier matches the paper.")
+        self.write_json(f"audit/reviews/{key}.json", review)
+        report = json.loads(self.run_cli("batch", "review", str(folder), key, "--report").stdout)
+        self.assertEqual(report["counts"], {"supported": 1})
+        self.assertEqual(library.get(key)["revision"], 2)
 
     def test_import_validation_and_revisioned_management(self):
         source = self.create_pdf("study.pdf", "Original research evidence")

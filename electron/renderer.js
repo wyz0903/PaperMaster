@@ -14,7 +14,8 @@ function formatNumber(value) {
 
 function localizeError(error) {
   if (error.message.includes('empty folder')) return '请为新批次选择空文件夹。';
-  if (error.message.includes('plan.json') || error.message.includes('created by batch plan')) return '请选择含有效 plan.json 的批次文件夹。';
+  if (error.message.includes('new assignment')) return '请用当前版本重新创建分析任务。';
+  if (error.message.includes('plan.json')) return '请选择含有效 plan.json 的批次文件夹。';
   if (error.message.includes('revision_conflict')) return '本地记录已更新，请重新预览共享包。';
   if (error.message.includes('Restore the original PDF')) return '托管文件已变更或丢失，请恢复对应的原始文件。';
   if (error.message.includes('Choose active papers with a managed PDF')) return '请选择有原文的在库文献。';
@@ -409,8 +410,23 @@ async function manageBatch(action) {
       const ids = report[key];
       if (ids.length) body.append(element('p', `${label} ${ids.length} 篇 · ${ids.join('、')}`, 'share-summary'));
     }
+    const reviewed = report.reviews.filter(item => item.status === 'supported');
+    if (reviewed.length) body.append(element('p', '抽查通过 · ' + reviewed.map(item => item.id).join('、'), 'share-summary'));
+    if (report.unreviewed.length) body.append(element('p', '未抽查 · ' + report.unreviewed.join('、'), 'share-summary'));
+    for (const item of report.gaps) {
+      body.append(element('p', item.id + ' · 待核实 · ' + item.gaps.join(' · '), 'share-summary'));
+    }
+    for (const item of report.reviews) {
+      for (const issue of item.issues) {
+        const verdict = { partial: '解释不完整', missing: '缺少解释', contradicted: '与原文冲突' }[issue.verdict];
+        body.append(element('p', `${item.id} · ${verdict} · 第 ${issue.pages.join('、')} 页 · ${issue.question} ${issue.reason}`, 'share-error'));
+      }
+    }
     for (const item of report.errors) {
+      if (report.reviews.some(review => review.id === item.id && review.issues.length)) continue;
       const reason = item.error.includes('Record changed') ? '文献已修改，请重新创建任务'
+        : /review/i.test(item.error) ? '请核对当前分析与抽查记录'
+        : /explanation|question/.test(item.error) ? '请检查解释主线及对应的科学问题'
         : /PDF version|pdf_sha256/.test(item.error) ? '请核对文献编号与原文版本'
         : /quotation|evidence|page/i.test(item.error) ? '请核对引文和原文页码' : '请检查结果文件';
       const line = element('p', `${item.id} · ${reason}`, 'share-error');
@@ -758,42 +774,70 @@ function renderKnowledge(analyses) {
     const date = analysisDate(content.extracted_on);
     if (date) byline.append(element('span', date, 'analysis-date'));
     if (analysis.origin === 'shared') byline.append(element('span', '共享', 'analysis-badge'));
+    const order = content.explanation || [];
+    const indexed = new Map(content.details.map(item => [item.detail_id, item]));
+    const primary = order.map(id => indexed.get(id));
+    const support = content.details.filter(item => !order.includes(item.detail_id));
+    if (!order.length) byline.append(element('span', '尚未整理解释主线', 'analysis-date'));
+    if (!content.assessment) byline.append(element('span', '未抽查', 'analysis-date'));
     record.append(byline);
-
+    record.append(element('h3', order.length ? '研究问题与核心思路' : '摘要', 'analysis-label'));
     record.append(element('p', content.summary, 'analysis-lead'));
+    for (const gap of content.coverage.gaps || []) record.append(element('p', '待核实 · ' + gap, 'panel-note'));
+    if (primary.length) record.append(element('h3', '解释主线', 'analysis-label'));
+    const supplement = element('details', undefined, 'analysis-supplement');
+    supplement.open = record.classList.contains('matched');
+    supplement.append(element('summary', '补充依据与细节 · ' + support.length));
+
     const attribution = { authors: '作者报告', 'cited study': '引用研究', 'author interpretation': '作者解释', 'agent inference': '智能体推断' };
     const named = new Map();
-    for (const item of content.details) {
+    for (const item of [...primary, ...support]) {
       const section = element('article', undefined, 'analysis-item');
       if (item.detail_id) {
         named.set(item.detail_id, section);
         section.tabIndex = -1;
       }
-      section.append(element('h3', attribution[item.attribution]));
+      if (item.question) section.append(element('h3', item.question));
       section.append(element('p', item.claim));
+      section.append(element('p', attribution[item.attribution], 'analysis-note'));
       if (item.conditions) section.append(element('p', item.conditions, 'analysis-note'));
       if (item.reference) section.append(element('p', item.reference, 'analysis-note'));
       if (item.basis?.length) {
         const links = element('div', undefined, 'evidence-links');
         for (const id of item.basis) {
-          const button = element('button', '依据 · ' + id, 'evidence-link');
-          button.addEventListener('click', () => named.get(id).focus());
+          const button = element('button', '依据 · ' + (indexed.get(id).question || id), 'evidence-link');
+          button.addEventListener('click', () => {
+            const target = named.get(id);
+            if (supplement.contains(target)) supplement.open = true;
+            target.focus();
+            target.scrollIntoView({ block: 'nearest' });
+          });
           links.append(button);
         }
         section.append(links);
       }
-      const pages = [...new Set(item.evidence.map(ref => ref.page))];
-      if (pages.length) {
-        const links = element('div', undefined, 'evidence-links');
-        for (const page of pages) {
-          const button = element('button', `原文，第 ${page} 页`, 'evidence-link');
-          button.type = 'button';
-          button.addEventListener('click', () => tab('evidence', page));
-          links.append(button);
-        }
-        section.append(links);
+      const links = element('div', undefined, 'evidence-links');
+      const pages = new Set();
+      for (const ref of item.evidence) {
+        const label = '第 ' + ref.page + ' 页' + (ref.locator ? ' · ' + ref.locator : '');
+        if (pages.has(label)) continue;
+        pages.add(label);
+        const button = element('button', label, 'evidence-link');
+        button.type = 'button';
+        button.title = ref.quote;
+        button.addEventListener('click', () => tab('evidence', ref.page));
+        links.append(button);
       }
-      record.append(section);
+      section.append(links);
+      const parent = order.length && !order.includes(item.detail_id) ? supplement : record;
+      parent.append(section);
+    }
+    if (primary.length && support.length) record.append(supplement);
+    if (content.assessment) {
+      const review = element('details', undefined, 'analysis-supplement');
+      review.append(element('summary', '已抽查 ' + content.assessment.questions.length + ' 个问题 · ' + content.assessment.reviewer));
+      for (const question of content.assessment.questions) review.append(element('p', question, 'panel-note'));
+      record.append(review);
     }
     container.append(record);
   }

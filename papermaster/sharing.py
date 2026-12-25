@@ -10,7 +10,7 @@ import sqlite3
 import tempfile
 import zipfile
 
-from .library import FINDINGS_FORMAT, check_source, doi_key, now, open_pdf, strip_organization_fields, title_key
+from .library import FINDINGS_FORMAT, check_source, content_digest, doi_key, now, open_pdf, strip_organization_fields, title_key
 
 FORMAT = "papermaster-share"
 VERSION = 2
@@ -62,12 +62,7 @@ def sanitize_analysis_content(value, identifier=""):
 
 
 def analysis_hash(content):
-    return _content_hash(sanitize_analysis_content(content))
-
-
-def _content_hash(content):
-    canonical = json.dumps(content, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    return content_digest(sanitize_analysis_content(content))
 
 
 def _record_fields(document):
@@ -222,7 +217,7 @@ def _validate_document(document, key, entry):
         if not analysis.get("author") or content.get("author") != analysis["author"]:
             raise ValueError("Analysis author differs from the attribution in its content.")
         content_hash = analysis.get("content_hash")
-        if not isinstance(content_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", content_hash) or content_hash != _content_hash(content):
+        if not isinstance(content_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", content_hash) or content_hash != content_digest(content):
             raise ValueError("A share bundle analysis has an invalid content hash.")
         source = analysis.get("source_fingerprint", "")
         check_source(content, source, key)

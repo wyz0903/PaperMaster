@@ -20,7 +20,9 @@ def add_paper(library, record, pages, analyses=()):
 def result(fingerprint, text, summary, author="Research agent", **fields):
     return {"format": FINDINGS_FORMAT, "pdf_sha256": fingerprint, "author": author, "summary": summary,
             "extracted_on": "2026-12-23", "coverage": {"inspected_pages": [1]},
-            "details": [{"claim": summary, "attribution": "authors", "evidence": [{"page": 1, "quote": text}]}],
+            "explanation": ["observation"],
+            "details": [{"detail_id": "observation", "question": "What was observed?", "claim": summary,
+                         "attribution": "authors", "evidence": [{"page": 1, "quote": text}]}],
             **fields}
 
 

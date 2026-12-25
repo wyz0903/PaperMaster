@@ -6,13 +6,25 @@ from pathlib import Path
 from .library import CURRENT_FINDINGS, FINDINGS_FORMAT
 
 
+PLAN_FORMAT = "scientific-reading-v2"
+
 INSTRUCTIONS = [
-    "Work on one assigned paper at a time. Match papermaster show ID --fields file_sha256 to the task's pdf_sha256. Read up to 20 physical pages at a time with papermaster read ID --first N --last M. Inspect figures and tables in the file.",
-    "Write results/ID.json in English, keeping leading zeros. Include author, extracted_on (YYYY-MM-DD), pdf_sha256 from the task, summary, coverage.inspected_pages (integer array) and details (array of findings). List unresolved issues in coverage.gaps.",
-    "Explain the scientific problem, the central idea and how the argument supports the conclusion. Preserve assumptions, comparisons, alternative explanations and limits that affect interpretation.",
-    "For experiments, identify what changed and what was held fixed. Keep data and architecture where they affect the claim. For proofs, explain the decisive step. For reviews, distinguish the synthesis from the cited studies.",
-    "Each finding needs a claim, attribution and an evidence array. Use authors, cited study (include reference), author interpretation or agent inference. Each evidence entry needs a physical page and an exact quote in the original language.",
-    "Add conditions where needed. Give supporting findings a unique detail_id and reference them in the dependent finding's basis array. Keep project relevance in the conversation.",
+    "Read one assigned paper at a time. Match show ID --fields file_sha256 to pdf_sha256. Use read ID --first N --last M for up to 20 physical pages. Inspect diagrams, equations and captions in the original file.",
+    "Write the analysis in English for a researcher new to the paper. In summary explain the problem, the obstacle and the central insight. Keep the account independent of the current project.",
+    "Build a connected explanation around questions specific to this paper. Explain how each step leads to the next and why it should work. Combine the following perspectives as the contribution requires.",
+    "For a method, trace a representative input through the architecture to the output. Explain what each essential component receives, does and passes on, how the components interact and which design choice addresses the obstacle. Distinguish training from inference where relevant.",
+    "For theory, trace the assumptions through the decisive argument to the guarantee. For an observation, connect the measurement to the interpretation and rival explanations. For a review, explain the synthesis and disagreements. For a resource, explain how its construction shapes what it can measure.",
+    "Identify the decisive evidence and the boundary of the conclusion. State what a comparison isolates or leaves unresolved. Keep measurements and protocols where they change the interpretation. Distinguish proposed mechanisms from demonstrated effects.",
+    "Write results/ID.json with leading zeros, author, extracted_on (YYYY-MM-DD), pdf_sha256, summary, explanation, details and coverage. List inspected physical pages in coverage.inspected_pages and unresolved questions in coverage.gaps.",
+    "In details give each finding a claim, attribution and evidence array. Use authors, author interpretation, cited study (include reference) or agent inference. Add conditions when needed. Each evidence entry needs page and an exact original quote. Add locator for a figure, table or equation. Cite multiple pages where the explanation depends on them.",
+    "Set explanation to the ordered list of detail_id strings that reconstruct the method or argument. Give each of these findings a question answered by its claim. Keep supporting findings in details. Use basis for direct supporting detail_id values and explain their relevance in the claim.",
+    "Read the summary and explanation alone. Can a new reader reconstruct the method or argument, explain why it works and identify what would limit its use? Check the answers against the paper and repair omissions.",
+]
+
+REVIEW_INSTRUCTIONS = [
+    "For a sampled paper, read the original before the analysis. Write reviews/ID.json with pdf_sha256 and questions. Each question needs question, expected and evidence (page and quote). Probe the decisive reasoning and its limits, including important connections that might be omitted.",
+    "Give a fresh reader only the output of papermaster batch review FOLDER ID. Ask them to reconstruct the method or argument from summary and explanation, consult support for evidence and identify missing information.",
+    "Check each answer against the analysis and the original. Add review_id and reviewer to the review and answer, verdict and reason to each question. Use supported, partial, missing or contradicted. Identify any failed step and the source for a correction. Run batch review FOLDER ID --report.",
 ]
 
 
@@ -51,19 +63,67 @@ def analysis_plan(library, limit=20, output=None, identifiers=()):
     if any(folder.iterdir()):
         raise ValueError("Choose an empty folder for a new analysis batch.")
     (folder / "results").mkdir()
-    plan = {"format": FINDINGS_FORMAT, "instructions": INSTRUCTIONS, "tasks": tasks}
+    (folder / "reviews").mkdir()
+    plan = {"format": PLAN_FORMAT, "instructions": INSTRUCTIONS, "review_instructions": REVIEW_INSTRUCTIONS,
+            "tasks": tasks}
     with (folder / "plan.json").open("x", encoding="utf-8") as stream:
         json.dump(plan, stream, ensure_ascii=False, indent=2)
     return {**summary, "output": str(folder.resolve())}
 
 
+def load_plan(folder):
+    plan = json.loads((folder / "plan.json").read_text(encoding="utf-8-sig"))
+    if not isinstance(plan, dict) or plan.get("format") != PLAN_FORMAT or not isinstance(plan.get("tasks"), list) or not plan["tasks"]:
+        raise ValueError("Create a new assignment with batch plan.")
+    return plan["tasks"]
+
+
+def load_result(path, task):
+    analysis = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(analysis, dict) or analysis.get("pdf_sha256") != task["pdf_sha256"]:
+        raise ValueError("Match pdf_sha256 to the assigned paper.")
+    if analysis.get("format", FINDINGS_FORMAT) != FINDINGS_FORMAT:
+        raise ValueError("Omit format from the result and follow the instructions in plan.json.")
+    analysis["format"] = FINDINGS_FORMAT
+    analysis.pop("assessment", None)
+    return analysis
+
+
+def load_review(path):
+    review = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(review, dict):
+        raise ValueError("Supply a review object with source questions.")
+    return review
+
+
+def review_paper(library, folder, identifier, report=False):
+    from .findings import check_analyses, current_analysis
+    from .reviews import evaluate
+
+    folder = Path(folder)
+    task = next((t for t in load_plan(folder) if isinstance(t, dict) and t.get("id") == identifier), None)
+    if not task or not identifier.isdecimal():
+        raise ValueError("Choose a paper from plan.json.")
+    record = library.get(identifier, include_analysis=False, fields=["file_path", "file_sha256", "status"])
+    if record["status"] != "active" or library._document_fingerprint(record) != task.get("pdf_sha256"):
+        raise ValueError("Check the active paper and PDF version against plan.json.")
+    review = load_review(folder / "reviews" / f"{identifier}.json")
+    path = folder / "results" / f"{identifier}.json"
+    if path.exists():
+        analysis = load_result(path, task)
+    elif task.get("revisit"):
+        _, analysis = current_analysis(library, identifier)
+    else:
+        raise ValueError(f"Supply results/{identifier}.json for this assignment.")
+    pages = check_analyses(library.root / record["file_path"], identifier, record["file_sha256"], [analysis])
+    return evaluate(identifier, analysis, review, pages, report=report)
+
+
 def import_analyses(library, folder, apply=False, identifiers=None):
     folder = Path(folder)
-    plan = json.loads((folder / "plan.json").read_text(encoding="utf-8-sig"))
-    if not isinstance(plan, dict) or plan.get("format") != FINDINGS_FORMAT or not isinstance(plan.get("tasks"), list) or not plan["tasks"]:
-        raise ValueError("Choose a folder created by batch plan.")
-    report = {"waiting": [], "ready": [], "imported": [], "current": [], "errors": []}
-    for task in plan["tasks"]:
+    report = {"waiting": [], "ready": [], "imported": [], "current": [], "errors": [],
+              "unreviewed": [], "reviews": [], "gaps": []}
+    for task in load_plan(folder):
         key = task.get("id") if isinstance(task, dict) else None
         if identifiers is not None and key not in identifiers:
             continue
@@ -85,13 +145,18 @@ def import_analyses(library, folder, apply=False, identifiers=None):
             if not path.exists():
                 report["waiting"].append(key)
                 continue
-            analysis = json.loads(path.read_text(encoding="utf-8-sig"))
-            if not isinstance(analysis, dict) or analysis.get("pdf_sha256") != task["pdf_sha256"]:
-                raise ValueError("Match pdf_sha256 to the assigned paper.")
-            if analysis.get("format", FINDINGS_FORMAT) != FINDINGS_FORMAT:
-                raise ValueError("Use the analysis format in plan.json.")
-            analysis["format"] = FINDINGS_FORMAT
-            library.save_analysis(key, analysis, task["revision"], preview=not apply)
+            analysis = load_result(path, task)
+            review_path = folder / "reviews" / f"{key}.json"
+            review = load_review(review_path) if review_path.exists() else None
+            result = library.save_analysis(key, analysis, task["revision"], preview=not apply, review=review)
+            if review is None:
+                report["unreviewed"].append(key)
+            else:
+                report["reviews"].append(result["review"])
+                if result["review"]["status"] == "revise":
+                    raise ValueError("Revise the analysis using the review issues and assess it again.")
+            if analysis["coverage"].get("gaps"):
+                report["gaps"].append({"id": key, "gaps": analysis["coverage"]["gaps"]})
             report["imported" if apply else "ready"].append(key)
         except (OSError, ValueError) as error:
             report["errors"].append({"id": key, "error": str(error)})

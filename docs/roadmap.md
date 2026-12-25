@@ -37,6 +37,10 @@ The desktop and command-line interfaces support normalized phrases, bibliographi
 
 The skill describes literature needs in research tasks. The installation guide explains how to test automatic selection and choose a library preference. The [skill selection checks](../tests/skill-routing.md) cover research requests and self-contained tasks in fresh sessions.
 
+## Version 1.1 — Scientific explanations
+
+The [application design](application-design.md#scientific-knowledge) connects each paper's central idea to an ordered explanation and its source evidence. The [review workflow](agent-usage.md#independent-review) checks whether another reader can recover the reasoning from the analysis. Evaluate extraction coverage using questions derived independently from the originals. Report finding retrieval and explanation quality separately.
+
 ## Release checks
 
 - Review the skill entry point, command help, errors, and representative responses together. Keep operational instructions short and scientific attribution explicit.

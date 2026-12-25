@@ -25,6 +25,11 @@ def file_sha256(path):
     return digest.hexdigest()
 
 
+def content_digest(content):
+    canonical = json.dumps(content, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 def check_source(content, source, fingerprint):
     if source != fingerprint or (content.get("pdf_sha256") and content["pdf_sha256"] != fingerprint):
         raise ValueError("Analysis source differs from the document PDF.")
@@ -117,7 +122,7 @@ def metadata_text(record):
                      record["venue"], record["abstract"], related if isinstance(related, str) else ""])
 
 
-ANALYSIS_TEXT_FIELDS = {"summary", "details", "claim", "conditions", "evidence", "quote"}
+ANALYSIS_TEXT_FIELDS = {"summary", "details", "question", "claim", "conditions", "evidence", "quote", "locator"}
 
 
 def analysis_text(value):
@@ -208,7 +213,7 @@ class Library:
             with self.connect() as db:
                 version = db.execute("SELECT value FROM settings WHERE key='schema_version'").fetchone()
                 if not version or version[0] != "4":
-                    raise ValueError("Open a PaperMaster 1.0 library or choose a new directory with --library.")
+                    raise ValueError("Open a PaperMaster library with schema 4 or choose a new directory with --library.")
             return
         if read_only:
             raise ValueError(f"Library database not found: {self.database}")
@@ -731,7 +736,7 @@ class Library:
         from .batches import import_analyses
         return import_analyses(self, folder, apply, identifiers)
 
-    def save_analysis(self, identifier, analysis, expected_revision, *, preview=False):
+    def save_analysis(self, identifier, analysis, expected_revision, *, preview=False, review=None):
         with self.connect() as db:
             db.execute("BEGIN" if preview else "BEGIN IMMEDIATE")
             row = db.execute("SELECT * FROM documents WHERE id=?", (identifier,)).fetchone()
@@ -741,9 +746,21 @@ class Library:
                 raise ValueError(f"revision_conflict: current revision is {row['revision']}")
             fingerprint = self._document_fingerprint(row)
             from .findings import check_analyses
-            check_analyses(self.root / row["file_path"], identifier, fingerprint, [analysis])
+            if isinstance(analysis, dict) and "assessment" in analysis:
+                analysis = {key: value for key, value in analysis.items() if key != "assessment"}
+            pages = check_analyses(self.root / row["file_path"], identifier, fingerprint, [analysis])
+            if "explanation" not in analysis:
+                raise ValueError("Add the ordered explanation to this analysis.")
+            result = {"id": identifier, "revision": expected_revision}
+            if review is not None:
+                from .reviews import evaluate
+                result["review"] = evaluate(identifier, analysis, review, pages, report=True)
+                if result["review"]["status"] != "supported":
+                    return result
+                analysis = {**analysis, "assessment": {"reviewer": review["reviewer"],
+                                                       "questions": [q["question"] for q in review["questions"]]}}
             if preview:
-                return {"id": identifier, "revision": expected_revision}
+                return result
             existing = db.execute(
                 "SELECT id,content FROM analyses WHERE document_id=? AND author=? AND origin='local'",
                 (identifier, analysis["author"]),
@@ -764,7 +781,7 @@ class Library:
                 raise ValueError("revision_conflict or unknown document")
             self._index(db, identifier)
             self._change(db, identifier, "analysis", {"author": analysis["author"], "analysis_id": analysis_id, "previous_analysis": previous})
-        return {"id": identifier, "revision": expected_revision + 1, "analysis_id": analysis_id, "created": created}
+        return {**result, "revision": expected_revision + 1, "analysis_id": analysis_id, "created": created}
 
     def duplicates(self):
         with self.connect() as db:
