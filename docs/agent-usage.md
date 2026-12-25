@@ -21,7 +21,7 @@ Read up to 20 consecutive physical pages. Page numbering starts at one. The prim
 
 Omit the search query to browse. Use `--status trashed` for the recycle bin. Search matches all terms or an ordered `--phrase`. Choose `--scope all|metadata|fulltext|analysis` or require a field with `--field title|authors|doi|venue|abstract`. The year is available as an output field. Search accepts `--recent DAYS`, `--without-analysis`, `--limit`, `--offset` and either `--fields NAMES` or `--ids-only`. Continue at `next_offset`. A search hit identifies its origin through `match_source`. Use `show ID... --analyses` for the complete structured records, including shared results.
 
-Read `findings ID` for the idea, ordered explanation, page references and gaps. An empty `explanation` means only individual findings were recorded. An English question ranks up to three findings with their immediate premises. Use `findings ID --finding NAME` for original quotations, direct premises and dependent findings. Local results take precedence over shared ones. Check the original before citing a conclusion.
+Read `findings ID` for the idea, ordered explanation, page references and gaps. An English question ranks up to three findings with their immediate premises. Use `findings ID --finding NAME` for original quotations, direct premises and dependent findings. Local results take precedence over shared ones. Check the original before citing a conclusion.
 
 ## Structured analysis batches
 
@@ -43,16 +43,18 @@ Use the decisive test, observation, proof or counterexample to establish the sco
 
 ### Write the result
 
-Use JavaScript Object Notation (JSON) with `author`, `extracted_on` (YYYY-MM-DD), `pdf_sha256`, `summary`, `explanation`, `details` and `coverage`.
+Use JavaScript Object Notation (JSON) with `author`, `extracted_on` (YYYY-MM-DD), `pdf_sha256`, `summary`, `explanation` and `coverage`. Add `support` when useful.
 
 | Field | Content |
 | --- | --- |
 | `summary` | The problem, obstacle and central insight in connected prose. |
-| `explanation` | An ordered array of unique `detail_id` strings. Each referenced finding asks a paper-specific `question` and answers it in the `claim`. Read them in sequence to check that the reasoning is complete. |
-| `details` | All findings, including supporting observations. Each has a `claim`, `attribution` and `evidence` array. Give referenced findings a unique string `detail_id`. |
+| `explanation` | A nonempty array of findings in reading order. Each step states a paper-specific `question` and answers it in the `claim`. Read the steps in sequence to check that the reasoning is complete. |
+| `support` | Additional findings that establish or qualify a step, such as a measurement, comparison or counterexample. |
 | `coverage` | List inspected physical page numbers in `inspected_pages` and unresolved questions as strings in `gaps`. |
 
-Use `authors`, `author interpretation`, `cited study` (include `reference`) or `agent inference` for attribution. Add `conditions` when needed. Use `basis` to identify the direct supporting findings by their local identifiers. Explain their relevance in the claim. The sequence in `explanation` sets reading order. A supporting finding can appear anywhere in `details`.
+Every finding needs a `claim`, an `attribution` and an `evidence` array. Use `authors`, `author interpretation`, `cited study` (include `reference`) or `agent inference` for attribution. Add `conditions` when needed.
+
+To cite a premise from either array, give it a unique `name` and list that name in the dependent finding's `basis` array. Explain the connection in the claim. Names are optional for findings that stand alone.
 
 Each evidence entry contains a physical `page` and an exact `quote` from that page. Comparison collapses whitespace. Cite all pages needed for a connection. Add a `locator` such as `Figure 2` or `Equation 4` alongside a caption or accompanying text. Verify visual details in the file.
 

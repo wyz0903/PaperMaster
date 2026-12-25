@@ -10,7 +10,8 @@ import sqlite3
 import tempfile
 import zipfile
 
-from .library import FINDINGS_FORMAT, check_source, content_digest, doi_key, now, open_pdf, strip_organization_fields, title_key
+from .library import (FINDINGS_FORMAT, FORMAT_MATCH, check_source, content_digest, doi_key, now, open_pdf,
+                      strip_organization_fields, title_key)
 
 FORMAT = "papermaster-share"
 VERSION = 2
@@ -102,7 +103,7 @@ def export_bundle(library, identifiers, output):
                 "SELECT number,text,text_source FROM pages WHERE document_id=? ORDER BY number", (identifier,))]
             analyses = []
             for row in db.execute(
-                "SELECT author,content,source_fingerprint,created_at,updated_at FROM analyses WHERE document_id=? ORDER BY id", (identifier,)):
+                f"SELECT * FROM analyses a WHERE document_id=? AND {FORMAT_MATCH} ORDER BY id", (identifier,)):
                 content = sanitize_analysis_content(json.loads(row["content"]))
                 check_source(content, row["source_fingerprint"], fingerprint)
                 analyses.append({
@@ -338,12 +339,11 @@ def _match(record, key, index):
     return "new", None
 
 
-def _local_analyses(library, identifier):
-    with library.connect() as db:
-        rows = [dict(row) for row in db.execute(
-            "SELECT id,author,content,origin,source_fingerprint,updated_at FROM analyses WHERE document_id=? ORDER BY updated_at DESC,id DESC",
-            (identifier,),
-        )]
+def _local_analyses(db, identifier):
+    rows = [dict(row) for row in db.execute(
+        f"SELECT * FROM analyses a WHERE document_id=? AND {FORMAT_MATCH} ORDER BY updated_at DESC,id DESC",
+        (identifier,),
+    )]
     for row in rows:
         row["content"] = json.loads(row["content"])
         row["hash"] = analysis_hash(row["content"])
@@ -436,7 +436,7 @@ def inspect_bundle(library, path):
     index = _local_index(library)
     documents = []
     counts = {"documents": len(bundle["documents"]), "new": 0, "same_file": 0, "same_paper": 0, "possible": 0, "errors": 0}
-    with zipfile.ZipFile(bundle["path"]) as archive:
+    with zipfile.ZipFile(bundle["path"]) as archive, library.connect() as db:
         for item in bundle["documents"]:
             entry = item["entry"]
             document = item["document"]
@@ -460,7 +460,7 @@ def inspect_bundle(library, path):
                 })
                 continue
             status, row = _match(document["record"], entry["key"], index)
-            local_rows = _local_analyses(library, row["id"]) if row and status == "same_file" else []
+            local_rows = _local_analyses(db, row["id"]) if row and status == "same_file" else []
             documents.append(_inspect_document(document, entry, status, row, local_rows))
             counts[status] += 1
     return {
@@ -504,14 +504,9 @@ def _merge_document(library, document, entry, existing, resolution, bundle_name)
             from .findings import check_analyses
             check_analyses(library.root / row["file_path"], identifier, entry["key"],
                            [sanitize_analysis_content(item["content"], identifier) for item in document["analyses"]])
-        local_rows = [dict(item) for item in db.execute(
-            "SELECT id,author,content,origin,source_fingerprint,updated_at FROM analyses WHERE document_id=? ORDER BY updated_at DESC,id DESC",
-            (identifier,),
-        )]
+        local_rows = _local_analyses(db, identifier)
         for local in local_rows:
-            local["content"] = json.loads(local["content"])
             check_source(local["content"], local["source_fingerprint"], entry["key"])
-            local["hash"] = analysis_hash(local["content"])
         additions = replaced = 0
         previous = []
         for analysis in document["analyses"]:

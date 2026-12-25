@@ -11,35 +11,24 @@ def finding_text(item):
     return " ".join(filter(None, [item.get("question"), item["claim"], item.get("conditions")]))
 
 
-def check_basis(details):
+def check_basis(items):
     names = {}
-    for item in details:
-        if "detail_id" in item:
-            name = item["detail_id"]
+    for item in items:
+        if "name" in item:
+            name = item["name"]
             if not isinstance(name, str) or not name.strip() or name in names:
-                raise ValueError("Give each referenced finding a unique local detail_id.")
+                raise ValueError("Use a unique, nonempty name for each referenced finding.")
             names[name] = item
-    for item in details:
+    for item in items:
         basis = item.get("basis", [])
         if not isinstance(basis, list) or any(not isinstance(key, str) or key not in names for key in basis):
-            raise ValueError("List the detail_id values of findings in this analysis as the basis.")
+            raise ValueError("List the names of supporting findings from this analysis in basis.")
         if len(set(basis)) != len(basis):
             raise ValueError("List each finding once in the basis.")
     try:
         TopologicalSorter({key: item.get("basis", []) for key, item in names.items()}).prepare()
     except CycleError as error:
         raise ValueError(f"Resolve the circular basis involving {error.args[1][0]}.") from error
-    return names
-
-
-def check_explanation(order, named):
-    if not isinstance(order, list) or not order:
-        raise ValueError("List the detail_id values that explain the paper in explanation, in reading order.")
-    if any(not isinstance(key, str) or key not in named for key in order) or len(order) != len(set(order)):
-        raise ValueError("Use distinct detail_id values from this analysis in explanation.")
-    for key in order:
-        if not named[key].get("question"):
-            raise ValueError(f"State the scientific question answered by {key} in its question field.")
 
 
 def check_evidence(evidence, pages, identifier, coverage=None):
@@ -66,8 +55,8 @@ def check_analyses(path, identifier, fingerprint, analyses):
     for analysis in analyses:
         if not isinstance(analysis, dict) or analysis.get("format") != FINDINGS_FORMAT:
             raise ValueError("Supply a structured analysis in the batch format.")
-        if "sections" in analysis:
-            raise ValueError("Write evidence-backed claims in details.")
+        if "sections" in analysis or "details" in analysis:
+            raise ValueError("Write findings directly in explanation and optional support.")
         if "assessment" in analysis:
             assessment = analysis["assessment"]
             questions = assessment.get("questions") if isinstance(assessment, dict) else None
@@ -96,13 +85,17 @@ def check_findings(analysis, pages, identifier=None):
     gaps = inspected.get("gaps", [])
     if not isinstance(gaps, list) or any(not isinstance(gap, str) or not gap.strip() for gap in gaps):
         raise ValueError("List unresolved questions as strings in coverage.gaps.")
-    details = analysis.get("details")
-    if not isinstance(details, list) or not details or any(not isinstance(item, dict) for item in details):
-        raise ValueError("Supply at least one finding.")
-    named = check_basis(details)
-    if "explanation" in analysis:
-        check_explanation(analysis["explanation"], named)
-    for item in details:
+    explanation = analysis.get("explanation")
+    support = analysis.get("support", [])
+    if not isinstance(explanation, list) or not explanation or any(not isinstance(item, dict) for item in explanation):
+        raise ValueError("Write explanation as a nonempty ordered array of findings.")
+    if not isinstance(support, list) or any(not isinstance(item, dict) for item in support):
+        raise ValueError("Write support as an array of findings.")
+    if any("question" not in item for item in explanation):
+        raise ValueError("Give each step in explanation a scientific question answered by its claim.")
+    items = explanation + support
+    check_basis(items)
+    for item in items:
         for field in ("claim", "attribution", "question", "conditions", "reference"):
             if field not in ("claim", "attribution") and field not in item:
                 continue
@@ -118,7 +111,7 @@ def check_findings(analysis, pages, identifier=None):
 def rank(question, findings, *, linked, limit=3):
     texts = [finding_text(item) for item in findings]
     if linked:
-        named = {item["detail_id"]: text for item, text in zip(findings, texts) if "detail_id" in item}
+        named = {item["name"]: text for item, text in zip(findings, texts) if "name" in item}
         texts = [" ".join([text, *(named[key] for key in item.get("basis", []))])
                  for item, text in zip(findings, texts)]
     scores = infer("reranker", [(question, text) for text in texts])
@@ -126,7 +119,7 @@ def rank(question, findings, *, linked, limit=3):
 
 
 def inspect_finding(findings, name):
-    named = {item["detail_id"]: item for item in findings if "detail_id" in item}
+    named = {item["name"]: item for item in findings if "name" in item}
     if not named:
         raise ValueError("This analysis has no named findings.")
     if name not in named:
@@ -147,25 +140,23 @@ def current_analysis(library, identifier):
 
 
 def compact_finding(item):
-    fields = ("detail_id", "question", "claim", "conditions", "attribution", "reference", "basis")
+    fields = ("name", "question", "claim", "conditions", "attribution", "reference", "basis")
     result = {field: item[field] for field in fields if field in item}
     result["pages"] = list(dict.fromkeys(ref["page"] for ref in item["evidence"]))
     return result
 
 
 def reading(analysis, *, include_support=False):
-    items = analysis["details"]
-    named = {item["detail_id"]: item for item in items if "detail_id" in item}
-    order = analysis.get("explanation", [])
-    result = {"summary": analysis["summary"], "explanation": [compact_finding(named[key]) for key in order]}
+    result = {"summary": analysis["summary"],
+              "explanation": [compact_finding(item) for item in analysis["explanation"]]}
     if include_support:
-        result["support"] = [compact_finding(item) for item in items if item.get("detail_id") not in order]
+        result["support"] = [compact_finding(item) for item in analysis.get("support", [])]
     return result
 
 
 def findings(library, identifier, question=None, finding=None):
     row, analysis = current_analysis(library, identifier)
-    items = analysis["details"]
+    items = analysis["explanation"] + analysis.get("support", [])
     result = {"paper": identifier, "analysis_id": row["id"], "author": analysis["author"], "origin": row["origin"],
               "extracted_on": analysis["extracted_on"], "coverage": analysis["coverage"],
               "assessment": analysis.get("assessment")}
@@ -176,7 +167,7 @@ def findings(library, identifier, question=None, finding=None):
             raise ValueError("Install the offline retrieval models to rank findings by question.")
         hits = rank(question, items, linked=True)
         references = {key for item in hits for key in item.get("basis", [])}
-        premises = [compact_finding(item) for item in items if item.get("detail_id") in references and item not in hits]
+        premises = [compact_finding(item) for item in items if item.get("name") in references and item not in hits]
         return {**result, "summary": analysis["summary"], "findings": hits, "basis": premises}
     return {**result, **reading(analysis), "findings": len(items),
-            "detail_ids": [item["detail_id"] for item in items if "detail_id" in item]}
+            "names": [item["name"] for item in items if "name" in item]}

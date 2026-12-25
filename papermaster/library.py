@@ -122,7 +122,7 @@ def metadata_text(record):
                      record["venue"], record["abstract"], related if isinstance(related, str) else ""])
 
 
-ANALYSIS_TEXT_FIELDS = {"summary", "details", "question", "claim", "conditions", "evidence", "quote", "locator"}
+ANALYSIS_TEXT_FIELDS = {"summary", "explanation", "support", "question", "claim", "conditions", "evidence", "quote", "locator"}
 
 
 def analysis_text(value):
@@ -160,9 +160,10 @@ LIST_FIELDS = ("id", "title", "authors", "year", "venue", "doi", "version_type",
 SEARCH_COLUMNS = ("title", "authors", "doi", "venue", "abstract")
 MATCH_FIELDS = ("page", "analysis_id", "analysis_author", "score", "match_source", "snippet")
 SEARCH_FIELDS = ("id", "title", "authors", "year", "venue", "revision", *MATCH_FIELDS)
-FINDINGS_FORMAT = "scientific-findings-v1"
+FINDINGS_FORMAT = "scientific-explanation-v2"
+FORMAT_MATCH = f"a.format='{FINDINGS_FORMAT}'"
 CURRENT_FINDINGS = f"""a.document_id=d.id AND d.file_sha256!=''
-    AND a.source_fingerprint=d.file_sha256 AND json_extract(a.content,'$.format')='{FINDINGS_FORMAT}'"""
+    AND a.source_fingerprint=d.file_sha256 AND {FORMAT_MATCH}"""
 
 
 def select_fields(fields, defaults, ids_only=False, extra=()):
@@ -184,11 +185,9 @@ def select_fields(fields, defaults, ids_only=False, extra=()):
 
 
 def record_columns(fields):
-    counts = {"page_count": "pages", "analysis_count": "analyses"}
-    return ",".join(
-        f"(SELECT count(*) FROM {counts[name]} WHERE document_id=d.id) AS {name}" if name in counts
-        else f"d.{name}" for name in fields if name in RECORD_FIELDS
-    )
+    counts = {"page_count": "(SELECT count(*) FROM pages WHERE document_id=d.id) AS page_count",
+              "analysis_count": f"(SELECT count(*) FROM analyses a WHERE {CURRENT_FINDINGS}) AS analysis_count"}
+    return ",".join(counts.get(name, f"d.{name}") for name in fields if name in RECORD_FIELDS)
 
 
 def document_filter(status, recent, without_analysis):
@@ -214,6 +213,13 @@ class Library:
                 version = db.execute("SELECT value FROM settings WHERE key='schema_version'").fetchone()
                 if not version or version[0] != "4":
                     raise ValueError("Open a PaperMaster library with schema 4 or choose a new directory with --library.")
+                has_format = "SELECT 1 FROM pragma_table_info('analyses') WHERE name='format'"
+                if not db.execute(has_format).fetchone():
+                    if read_only:
+                        raise ValueError("Run library status once to initialize the analysis format column.")
+                    db.execute("BEGIN IMMEDIATE")
+                    if not db.execute(has_format).fetchone():
+                        db.execute("ALTER TABLE analyses ADD COLUMN format TEXT NOT NULL DEFAULT ''")
             return
         if read_only:
             raise ValueError(f"Library database not found: {self.database}")
@@ -240,7 +246,7 @@ class Library:
                 CREATE VIRTUAL TABLE IF NOT EXISTS analysis_fts USING fts5(document_id UNINDEXED, analysis_id UNINDEXED, text);
                 CREATE TABLE IF NOT EXISTS analyses (
                     id INTEGER PRIMARY KEY, document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
-                    author TEXT NOT NULL DEFAULT '', content TEXT NOT NULL,
+                    author TEXT NOT NULL DEFAULT '', format TEXT NOT NULL DEFAULT '', content TEXT NOT NULL,
                     source_fingerprint TEXT NOT NULL DEFAULT '',
                     origin TEXT NOT NULL CHECK (origin IN ('local', 'shared')),
                     created_at TEXT NOT NULL, updated_at TEXT NOT NULL
@@ -313,7 +319,7 @@ class Library:
             for record in records.values():
                 record["analyses"] = []
             rows = db.execute(f"""SELECT document_id,id,author,content,source_fingerprint,origin,created_at,updated_at
-                FROM analyses WHERE document_id IN ({placeholders})
+                FROM analyses a WHERE document_id IN ({placeholders}) AND {FORMAT_MATCH}
                 ORDER BY document_id,origin,updated_at DESC,id DESC""",
                 identifiers)
             for row in rows:
@@ -325,10 +331,11 @@ class Library:
 
     def _insert_analysis(self, db, document_id, content, origin, source_fingerprint="", created_at=None, updated_at=None):
         timestamp = created_at or now()
-        author = content.get("author") if isinstance(content, dict) and isinstance(content.get("author"), str) else ""
         cursor = db.execute(
-            "INSERT INTO analyses(document_id,author,content,source_fingerprint,origin,created_at,updated_at) VALUES (?,?,?,?,?,?,?)",
-            (document_id, author, encode(content), source_fingerprint, origin, timestamp, updated_at or timestamp),
+            """INSERT INTO analyses(document_id,author,format,content,source_fingerprint,origin,created_at,updated_at)
+               VALUES (?,?,?,?,?,?,?,?)""",
+            (document_id, content["author"], content["format"], encode(content), source_fingerprint,
+             origin, timestamp, updated_at or timestamp),
         )
         return cursor.lastrowid
 
@@ -345,7 +352,7 @@ class Library:
     def _index(self, db, identifier, *, fresh=False):
         row = db.execute("SELECT * FROM documents WHERE id=?", (identifier,)).fetchone()
         record = self._record(row)
-        analyses = db.execute("SELECT id,content FROM analyses WHERE document_id=?", (identifier,)).fetchall()
+        analyses = db.execute(f"SELECT id,content FROM analyses a WHERE document_id=? AND {FORMAT_MATCH}", (identifier,)).fetchall()
         if not fresh:
             db.execute("DELETE FROM metadata_fts WHERE document_id=?", (identifier,))
             db.execute("DELETE FROM analysis_fts WHERE document_id=?", (identifier,))
@@ -410,7 +417,7 @@ class Library:
                     FILTER (WHERE status='active'), 0) AS pages,
                 count(*) FILTER (WHERE status='active' AND EXISTS
                     (SELECT 1 FROM analyses a WHERE {CURRENT_FINDINGS})) AS analyzed_documents,
-                coalesce(sum((SELECT count(*) FROM analyses WHERE document_id=d.id))
+                coalesce(sum((SELECT count(*) FROM analyses a WHERE {CURRENT_FINDINGS}))
                     FILTER (WHERE status='active'), 0) AS analyses
                 FROM documents d""").fetchone()
             return {"library": str(self.root), **counts}
@@ -469,9 +476,10 @@ class Library:
                     continue
                 page = "CAST(f.number AS INTEGER)" if kind == "fulltext" else "NULL"
                 analysis = "f.analysis_id" if kind == "analysis" else "NULL"
+                current = f"JOIN analyses a ON a.id=f.analysis_id AND {CURRENT_FINDINGS}" if kind == "analysis" else ""
                 sources.append(f"""SELECT d.id, '{kind}' AS match_source, {page} AS page, {analysis} AS analysis_id,
                     bm25({table}) AS score, {priority[kind]} AS priority
-                    FROM {table} f JOIN documents d ON d.id=f.document_id WHERE {table} MATCH ? AND {condition}""")
+                    FROM {table} f JOIN documents d ON d.id=f.document_id {current} WHERE {table} MATCH ? AND {condition}""")
                 arguments.extend([expression, *params])
                 if kind == "metadata" and scope == "all":
                     eligible += f"bibliography AS MATERIALIZED ({sources[0]}),"
@@ -749,8 +757,6 @@ class Library:
             if isinstance(analysis, dict) and "assessment" in analysis:
                 analysis = {key: value for key, value in analysis.items() if key != "assessment"}
             pages = check_analyses(self.root / row["file_path"], identifier, fingerprint, [analysis])
-            if "explanation" not in analysis:
-                raise ValueError("Add the ordered explanation to this analysis.")
             result = {"id": identifier, "revision": expected_revision}
             if review is not None:
                 from .reviews import evaluate
@@ -769,8 +775,8 @@ class Library:
                 previous = json.loads(existing["content"])
                 analysis_id = existing["id"]
                 created = False
-                db.execute("UPDATE analyses SET content=?,source_fingerprint=?,updated_at=? WHERE id=?",
-                           (encode(analysis), fingerprint, now(), analysis_id))
+                db.execute("UPDATE analyses SET content=?,format=?,source_fingerprint=?,updated_at=? WHERE id=?",
+                           (encode(analysis), analysis["format"], fingerprint, now(), analysis_id))
             else:
                 previous = {}
                 analysis_id = self._insert_analysis(db, identifier, analysis, "local", fingerprint)

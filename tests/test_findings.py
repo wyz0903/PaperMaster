@@ -6,10 +6,10 @@ from papermaster.findings import check_findings, inspect_finding, rank
 
 class FindingTests(unittest.TestCase):
     def setUp(self):
-        self.item = {"module": "experiment", "attribution": "authors", "claim": "Time was 1.5 s.",
+        self.item = {"question": "How long did it take?", "attribution": "authors", "claim": "Time was 1.5 s.",
                      "conditions": "First trial", "evidence": [{"page": 2, "quote": "1.5 s"}]}
         self.analysis = {"author": "Reviewer", "summary": "Timing experiment", "extracted_on": "2026-12-22",
-                         "coverage": {"inspected_pages": [2]}, "details": [self.item]}
+                         "coverage": {"inspected_pages": [2]}, "explanation": [self.item]}
 
     def test_evidence_preserves_page_and_measurement(self):
         pages = ["Trial", "1.5\ns"]
@@ -25,30 +25,31 @@ class FindingTests(unittest.TestCase):
             check_findings(self.analysis, ["Trial", "1.5 s"])
 
     def test_an_interpretation_can_cite_a_separately_attributed_premise(self):
-        self.item["detail_id"] = "measurement"
+        self.item["name"] = "measurement"
         self.analysis["coverage"]["inspected_pages"].append(1)
-        interpretation = {"claim": "The timing concerns a single trial.", "basis": ["measurement"],
+        interpretation = {"question": "How many trials?", "claim": "The timing concerns a single trial.",
+                          "basis": ["measurement"],
                           "attribution": "agent inference", "evidence": [{"page": 1, "quote": "One trial"}]}
-        self.analysis["details"].insert(0, interpretation)
+        self.analysis["explanation"].insert(0, interpretation)
         check_findings(self.analysis, ["One trial", "1.5 s"])
         interpretation["evidence"] = []
         with self.assertRaisesRegex(ValueError, "Missing evidence"):
             check_findings(self.analysis, ["One trial", "1.5 s"])
 
     def test_basis_stays_within_the_analysis_and_cannot_be_circular(self):
-        self.item["detail_id"] = "observation"
+        self.item["name"] = "observation"
         for extra, references in [({}, ["absent"]), ({}, ["observation"]), ({}, "observation"),
-                                  ({"detail_id": "observation"}, []),
-                                  ({"detail_id": "other"}, ["other", "other"]),
-                                  ({"detail_id": "other", "basis": ["observation"]}, ["other"])]:
+                                  ({"name": "observation"}, []),
+                                  ({"name": "other"}, ["other", "other"]),
+                                  ({"name": "other", "basis": ["observation"]}, ["other"])]:
             with self.subTest(extra=extra, references=references):
-                self.analysis["details"] = [dict(self.item, basis=references), self.item | extra]
+                self.analysis["explanation"] = [dict(self.item, basis=references), self.item | extra]
                 with self.assertRaises(ValueError):
                     check_findings(self.analysis, ["Trial", "1.5 s"])
 
     def test_context_changes_scoring_input_and_preserves_individual_sources(self):
-        cause = {"detail_id": "cause", "claim": "Delay"}
-        mechanism = {"detail_id": "mechanism", "claim": "Prediction", "basis": ["cause"]}
+        cause = {"name": "cause", "claim": "Delay"}
+        mechanism = {"name": "mechanism", "claim": "Prediction", "basis": ["cause"]}
         result = {"claim": "Recovery", "conditions": "Simulation", "basis": ["mechanism"],
                   "attribution": "agent inference"}
         items = [cause, mechanism, result]

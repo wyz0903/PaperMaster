@@ -97,7 +97,7 @@ class MaintenanceTests(unittest.TestCase):
 
     def test_doctor_checks_finding_evidence_against_the_original(self):
         content = analysis(self.library, "0001", "Control")
-        content["details"][0]["evidence"][0]["quote"] = "Missing evidence"
+        content["explanation"][0]["evidence"][0]["quote"] = "Missing evidence"
         with self.library.connect() as db:
             db.execute("UPDATE analyses SET content=?", (json.dumps(content),))
             self.library._index(db, "0001")

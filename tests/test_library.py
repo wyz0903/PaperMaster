@@ -18,7 +18,7 @@ class LibraryBehaviorTests(unittest.TestCase):
         add_paper(self.library, {"id": "0001", "title": "Study"}, ["Evidence"])
         for reference in ({"page": 2}, {"page": 1, "evidence_id": "0002:page:1"}):
             content = analysis(self.library, "0001", "Analysis")
-            content["details"][0]["evidence"][0].update(reference)
+            content["explanation"][0]["evidence"][0].update(reference)
             with self.assertRaises(ValueError):
                 self.library.save_analysis("0001", content, 1)
         self.assertEqual(self.library.get("0001")["revision"], 1)
@@ -74,8 +74,8 @@ class LibraryBehaviorTests(unittest.TestCase):
         add_paper(self.library, {"id": "paper", "title": "Study"}, ["Source"])
         alice = analysis(self.library, "paper", "Alice view", "Alice")
         bob = analysis(self.library, "paper", "Bob view", "Bob")
-        alice["details"][0]["claim"] = "Alice marker"
-        bob["details"][0]["claim"] = "Bob marker"
+        alice["explanation"][0]["claim"] = "Alice marker"
+        bob["explanation"][0]["claim"] = "Bob marker"
         self.library.save_analysis("paper", alice, 1)
         self.library.save_analysis("paper", bob, 2)
         self.library.save_analysis("paper", analysis(self.library, "paper", "Alice revised", "Alice"), 3)
@@ -145,7 +145,7 @@ class LibraryBehaviorTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "structured analysis"):
             self.library.save_analysis("paper", {"summary": "Note", "author": "A"}, 1)
         content = analysis(self.library, "paper", "Energy tank interpretation")
-        content["details"][0].update(claim="Independent time steps", conditions="Passivity margin")
+        content["explanation"][0].update(claim="Independent time steps", conditions="Passivity margin")
         self.library.save_analysis("paper", content, 1)
         for term in ("passivity", "independent time steps"):
             self.assertEqual(self.library.search(term, scope="analysis")["results"][0]["id"], "paper")

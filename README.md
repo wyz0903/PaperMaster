@@ -6,7 +6,7 @@ PaperMaster is a personal scientific knowledge base for research agents. One loc
 
 Run `PaperMaster-1.1.0-win-x64-setup.exe` on 64-bit Windows. The default installation directory is `%LOCALAPPDATA%\Programs\PaperMaster`. The installer includes the desktop, command line, two offline retrieval models and the portable agent skill. A new installation creates a personal library under `%USERPROFILE%\PaperMasterLibrary`.
 
-Version 1.1 uses database schema 4 and share bundle version 2. Existing findings remain available. Create new task folders with version 1.1 for ordered explanations and independent review. Use `PAPERMASTER_LIBRARY` to select a different library before starting the application.
+Version 1.1 uses database schema 4 and share bundle version 2. Create new tasks with the current application and skill. Papers with analyses in earlier formats are eligible for a new reading. Use `PAPERMASTER_LIBRARY` to select a different library before starting the application.
 
 Open the desktop Help menu for the skill package and installation instructions. The command-line executable is `<InstallDir>\resources\papermaster-agent\papermaster-agent.exe`. PowerShell can invoke it through `& $env:PAPERMASTER_EXE`. The [command reference](docs/agent-usage.md) uses `papermaster` for the same executable.
 

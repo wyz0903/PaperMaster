@@ -27,10 +27,12 @@ The catalog indexes authoritative bibliographic text, related version identifier
 An agent reading an unfamiliar paper should be able to explain the authors' insight, reconstruct the method or argument and identify where the conclusions apply. Each analysis has three connected parts.
 
 1. The summary states the problem, obstacle and central insight.
-2. The explanation orders references to findings. Each step answers a question specific to the paper, preserving the authors' reasoning in prose. A method may trace inputs, component interactions and output. A proof can follow a critical assumption, a construction and its consequences. An observational study can connect a measurement to competing accounts. A synthesis can explain divergent conclusions. A single paper can combine these approaches.
+2. The explanation contains the findings in reading order. Each step answers a question specific to the paper, preserving the authors' reasoning in prose. A method may trace inputs, component interactions and output. A proof can follow a critical assumption, a construction and its consequences. An observational study can connect a measurement to competing accounts. A synthesis can explain divergent conclusions. A single paper can combine these approaches.
 3. Findings carry attribution, conditions and quotations from one or more physical pages. An optional locator identifies a figure, table or equation. Direct premises form an acyclic set of references independent of reading order. Supporting measurements and comparisons remain available without interrupting the explanation.
 
-The command line and desktop resolve the same ordered references. Each finding is stored once. The catalog indexes scientific questions and claims alongside conditions, quotations and locators. A question within a paper ranks findings with their immediate premises. The returned results include any direct premises outside the ranked set. Local analyses take precedence over shared ones.
+Batch assignments and stored analyses use the same `scientific-explanation-v2` format. The command line and desktop read the explanation directly. The optional `support` array holds supplementary findings. A finding can cite a named premise in either array.
+
+The catalog stores the format in a separate column so counts, task selection and identifier searches can skip the analysis text. Opening the library for writing initializes the column once. The catalog indexes scientific questions and claims alongside conditions, quotations and locators. A question within a paper ranks findings with their immediate premises. The returned results include any direct premises outside the ranked set. Local analyses take precedence over shared ones.
 
 ## Analysis batches
 
@@ -41,7 +43,7 @@ The plan records paper identifiers, titles, publication years, revisions, source
 | Waiting | The output file is absent. | Assign or resume this paper. |
 | Ready | The source, revision, references and quotations agree. Any supplied review supports all sampled answers. | Inspect gaps and review status before import. |
 | Needs attention | A record changed, validation failed or a review needs work. | Correct the result, repeat the review or prepare a fresh task. |
-| Current | The library contains findings for this version. | Select the paper explicitly to revisit it. A record without an ordered explanation retains its individual findings. |
+| Current | The library contains an explanation in the current format for this source version. | Select the paper explicitly to revisit it. |
 
 An import commits each paper separately and updates search entries, revision and change history. The desktop limits writes to identifiers in the selected preview. Repeated imports skip completed papers. Separate plans can select the same outstanding papers until import. Resume a folder before starting another automatic selection.
 

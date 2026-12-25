@@ -68,8 +68,7 @@ class CliTests(unittest.TestCase):
             self.write_json(f"tasks/results/{task['id']}.json", {
                 "author": "Research agent", "summary": "Observed event", "extracted_on": "2026-12-23",
                 "pdf_sha256": task["pdf_sha256"], "coverage": {"inspected_pages": [1]},
-                "explanation": ["event"],
-                "details": [{"claim": "First observation.", "detail_id": "event", "attribution": "authors",
+                "explanation": [{"claim": "First observation.", "name": "event", "attribution": "authors",
                              "question": "What changed in the first observation?",
                              "evidence": [{"page": 1, "quote": "first observation"}]}],
             })

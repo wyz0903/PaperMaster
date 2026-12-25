@@ -6,8 +6,6 @@ from pathlib import Path
 from .library import CURRENT_FINDINGS, FINDINGS_FORMAT
 
 
-PLAN_FORMAT = "scientific-reading-v2"
-
 INSTRUCTIONS = [
     "Read one assigned paper at a time. Match show ID --fields file_sha256 to pdf_sha256. Use read ID --first N --last M for up to 20 physical pages. Inspect diagrams, equations and captions in the original file.",
     "Write the analysis in English for a researcher new to the paper. In summary explain the problem, the obstacle and the central insight. Keep the account independent of the current project.",
@@ -15,9 +13,10 @@ INSTRUCTIONS = [
     "For a method, trace a representative input through the architecture to the output. Explain what each essential component receives, does and passes on, how the components interact and which design choice addresses the obstacle. Distinguish training from inference where relevant.",
     "For theory, trace the assumptions through the decisive argument to the guarantee. For an observation, connect the measurement to the interpretation and rival explanations. For a review, explain the synthesis and disagreements. For a resource, explain how its construction shapes what it can measure.",
     "Identify the decisive evidence and the boundary of the conclusion. State what a comparison isolates or leaves unresolved. Keep measurements and protocols where they change the interpretation. Distinguish proposed mechanisms from demonstrated effects.",
-    "Write results/ID.json with leading zeros, author, extracted_on (YYYY-MM-DD), pdf_sha256, summary, explanation, details and coverage. List inspected physical pages in coverage.inspected_pages and unresolved questions in coverage.gaps.",
-    "In details give each finding a claim, attribution and evidence array. Use authors, author interpretation, cited study (include reference) or agent inference. Add conditions when needed. Each evidence entry needs page and an exact original quote. Add locator for a figure, table or equation. Cite multiple pages where the explanation depends on them.",
-    "Set explanation to the ordered list of detail_id strings that reconstruct the method or argument. Give each of these findings a question answered by its claim. Keep supporting findings in details. Use basis for direct supporting detail_id values and explain their relevance in the claim.",
+    "Write results/ID.json with leading zeros, author, extracted_on (YYYY-MM-DD), pdf_sha256, summary, explanation and coverage. List inspected physical pages in coverage.inspected_pages and unresolved questions in coverage.gaps.",
+    "Write explanation as an ordered array of findings. Each entry has a question specific to this paper and a claim that answers it. Put supplementary findings in the optional support array.",
+    "Each finding needs claim, attribution and an evidence array. Use authors, author interpretation, cited study (include reference) or agent inference. Add conditions when needed. Each evidence entry needs page and an exact original quote. Add locator for a figure, table or equation. Cite multiple pages when needed.",
+    "To link a premise, give the supporting finding a unique name and list it in the dependent finding's basis array. Explain the connection in the claim.",
     "Read the summary and explanation alone. Can a new reader reconstruct the method or argument, explain why it works and identify what would limit its use? Check the answers against the paper and repair omissions.",
 ]
 
@@ -64,7 +63,7 @@ def analysis_plan(library, limit=20, output=None, identifiers=()):
         raise ValueError("Choose an empty folder for a new analysis batch.")
     (folder / "results").mkdir()
     (folder / "reviews").mkdir()
-    plan = {"format": PLAN_FORMAT, "instructions": INSTRUCTIONS, "review_instructions": REVIEW_INSTRUCTIONS,
+    plan = {"format": FINDINGS_FORMAT, "instructions": INSTRUCTIONS, "review_instructions": REVIEW_INSTRUCTIONS,
             "tasks": tasks}
     with (folder / "plan.json").open("x", encoding="utf-8") as stream:
         json.dump(plan, stream, ensure_ascii=False, indent=2)
@@ -73,7 +72,7 @@ def analysis_plan(library, limit=20, output=None, identifiers=()):
 
 def load_plan(folder):
     plan = json.loads((folder / "plan.json").read_text(encoding="utf-8-sig"))
-    if not isinstance(plan, dict) or plan.get("format") != PLAN_FORMAT or not isinstance(plan.get("tasks"), list) or not plan["tasks"]:
+    if not isinstance(plan, dict) or plan.get("format") != FINDINGS_FORMAT or not isinstance(plan.get("tasks"), list) or not plan["tasks"]:
         raise ValueError("Create a new assignment with batch plan.")
     return plan["tasks"]
 
@@ -83,7 +82,7 @@ def load_result(path, task):
     if not isinstance(analysis, dict) or analysis.get("pdf_sha256") != task["pdf_sha256"]:
         raise ValueError("Match pdf_sha256 to the assigned paper.")
     if analysis.get("format", FINDINGS_FORMAT) != FINDINGS_FORMAT:
-        raise ValueError("Omit format from the result and follow the instructions in plan.json.")
+        raise ValueError("Prepare the analysis in the format specified by plan.json.")
     analysis["format"] = FINDINGS_FORMAT
     analysis.pop("assessment", None)
     return analysis

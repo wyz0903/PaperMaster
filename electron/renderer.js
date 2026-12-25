@@ -774,27 +774,24 @@ function renderKnowledge(analyses) {
     const date = analysisDate(content.extracted_on);
     if (date) byline.append(element('span', date, 'analysis-date'));
     if (analysis.origin === 'shared') byline.append(element('span', '共享', 'analysis-badge'));
-    const order = content.explanation || [];
-    const indexed = new Map(content.details.map(item => [item.detail_id, item]));
-    const primary = order.map(id => indexed.get(id));
-    const support = content.details.filter(item => !order.includes(item.detail_id));
-    if (!order.length) byline.append(element('span', '尚未整理解释主线', 'analysis-date'));
+    const { explanation, support = [] } = content;
+    const indexed = new Map([...explanation, ...support].map(item => [item.name, item]));
     if (!content.assessment) byline.append(element('span', '未抽查', 'analysis-date'));
     record.append(byline);
-    record.append(element('h3', order.length ? '研究问题与核心思路' : '摘要', 'analysis-label'));
+    record.append(element('h3', '研究问题与核心思路', 'analysis-label'));
     record.append(element('p', content.summary, 'analysis-lead'));
     for (const gap of content.coverage.gaps || []) record.append(element('p', '待核实 · ' + gap, 'panel-note'));
-    if (primary.length) record.append(element('h3', '解释主线', 'analysis-label'));
+    record.append(element('h3', '解释主线', 'analysis-label'));
     const supplement = element('details', undefined, 'analysis-supplement');
     supplement.open = record.classList.contains('matched');
     supplement.append(element('summary', '补充依据与细节 · ' + support.length));
 
     const attribution = { authors: '作者报告', 'cited study': '引用研究', 'author interpretation': '作者解释', 'agent inference': '智能体推断' };
     const named = new Map();
-    for (const item of [...primary, ...support]) {
+    function appendFinding(parent, item) {
       const section = element('article', undefined, 'analysis-item');
-      if (item.detail_id) {
-        named.set(item.detail_id, section);
+      if (item.name) {
+        named.set(item.name, section);
         section.tabIndex = -1;
       }
       if (item.question) section.append(element('h3', item.question));
@@ -829,10 +826,11 @@ function renderKnowledge(analyses) {
         links.append(button);
       }
       section.append(links);
-      const parent = order.length && !order.includes(item.detail_id) ? supplement : record;
       parent.append(section);
     }
-    if (primary.length && support.length) record.append(supplement);
+    for (const item of explanation) appendFinding(record, item);
+    for (const item of support) appendFinding(supplement, item);
+    if (support.length) record.append(supplement);
     if (content.assessment) {
       const review = element('details', undefined, 'analysis-supplement');
       review.append(element('summary', '已抽查 ' + content.assessment.questions.length + ' 个问题 · ' + content.assessment.reviewer));

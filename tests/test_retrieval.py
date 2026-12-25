@@ -139,6 +139,8 @@ class RetrievalTests(unittest.TestCase):
             self.assertEqual(self.library.list(ids_only=True)["total"], 8)
             self.assertEqual(self.library.list(fields="revision")["results"][0], {"id": "0001", "revision": 1})
             self.assertEqual(self.library.search("Control", ids_only=True)["total"], 8)
+            self.assertEqual(self.library.stats()["analyses"], 3)
+            self.assertEqual(self.library.analysis_plan()["current"], 3)
             hits = self.library.search("Control", fields="title,analysis_author,page,score,revision")["results"]
             self.assertEqual(next(item for item in hits if item["id"] == "0003")["analysis_author"], "A")
             batch = self.library.get_many(["0003", "0001"], fields=["analysis_count", "page_count"])

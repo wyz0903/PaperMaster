@@ -138,7 +138,7 @@ def doctor(root):
                 aid = analysis["id"]
                 try:
                     content = json.loads(analysis["content"])
-                    if not isinstance(content, dict):
+                    if not isinstance(content, dict) or content.get("format") != analysis["format"]:
                         raise ValueError("Invalid analysis.")
                 except ValueError:
                     report(identifier, "invalid_analysis", aid)
