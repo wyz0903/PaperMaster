@@ -1,5 +1,5 @@
 from pathlib import Path
-from PyInstaller.utils.hooks import copy_metadata
+from PyInstaller.utils.hooks import collect_data_files, copy_metadata
 
 root = Path(SPECPATH).parent
 models = root / '.build' / 'retrieval-models'
@@ -10,7 +10,7 @@ a = Analysis(
     [str(root / 'run.py')],
     pathex=[str(root)],
     hiddenimports=['papermaster.bridge', 'papermaster.updates'],
-    datas=copy_metadata('pymupdf') + resources,
+    datas=copy_metadata('pymupdf') + copy_metadata('pymupdf-layout') + collect_data_files('pymupdf.layout') + resources,
     excludes=['PySide6', 'PyQt6', 'PyQt5', 'PySide2', 'tkinter', 'matplotlib', 'IPython', 'pytest',
               'scipy', 'pandas', 'torch', 'fontTools', 'PIL', 'lxml', 'brotli', 'brotlicffi'],
 )

@@ -4,7 +4,7 @@ import tempfile
 import unittest
 
 from papermaster.library import Library
-from tests.records import add_paper, analysis
+from tests.records import add_paper
 
 
 class LibraryBehaviorTests(unittest.TestCase):
@@ -13,15 +13,6 @@ class LibraryBehaviorTests(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.workspace = Path(self.temporary.name)
         self.library = Library(self.workspace / "managed")
-
-    def test_structured_results_require_the_source_and_physical_page(self):
-        add_paper(self.library, {"id": "0001", "title": "Study"}, ["Evidence"])
-        for reference in ({"page": 2}, {"page": 1, "evidence_id": "0002:page:1"}):
-            content = analysis(self.library, "0001", "Analysis")
-            content["explanation"][0]["evidence"][0].update(reference)
-            with self.assertRaises(ValueError):
-                self.library.save_analysis("0001", content, 1)
-        self.assertEqual(self.library.get("0001")["revision"], 1)
 
     def test_search_builds_excerpts_only_for_returned_rows(self):
         from unittest.mock import patch
@@ -40,6 +31,15 @@ class LibraryBehaviorTests(unittest.TestCase):
             db.execute("BEGIN IMMEDIATE")
             reader = Library(self.library.root)
             self.assertEqual(reader.stats()["active_documents"], 0)
+
+    def test_unsupported_schema_is_rejected_without_conversion(self):
+        with self.library.connect() as db:
+            db.execute("UPDATE settings SET value='4' WHERE key='schema_version'")
+        for read_only in (True, False):
+            with self.assertRaisesRegex(ValueError, "schema 6"):
+                Library(self.library.root, read_only=read_only)
+        with self.library.connect() as db:
+            self.assertEqual(db.execute("SELECT value FROM settings WHERE key='schema_version'").fetchone()[0], "4")
 
     def test_concurrent_imports_keep_one_managed_copy(self):
         from concurrent.futures import ThreadPoolExecutor
@@ -62,33 +62,6 @@ class LibraryBehaviorTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "revision_conflict"):
             self.library.update("paper", {"title": "Stale title"}, second_editor["revision"])
         self.assertEqual(self.library.get("paper")["title"], "Corrected title")
-
-    def test_replacing_analysis_preserves_historical_evidence(self):
-        add_paper(self.library, {"id": "paper", "title": "Study"}, ["Source"])
-        original = analysis(self.library, "paper", "Original interpretation")
-        self.library.save_analysis("paper", original, 1)
-        self.library.save_analysis("paper", analysis(self.library, "paper", "New interpretation", "Research agent"), 2)
-        self.assertEqual(self.library.history("paper")[0]["detail"]["previous_analysis"], original)
-
-    def test_multiple_authors_coexist_and_same_author_updates(self):
-        add_paper(self.library, {"id": "paper", "title": "Study"}, ["Source"])
-        alice = analysis(self.library, "paper", "Alice view", "Alice")
-        bob = analysis(self.library, "paper", "Bob view", "Bob")
-        alice["explanation"][0]["claim"] = "Alice marker"
-        bob["explanation"][0]["claim"] = "Bob marker"
-        self.library.save_analysis("paper", alice, 1)
-        self.library.save_analysis("paper", bob, 2)
-        self.library.save_analysis("paper", analysis(self.library, "paper", "Alice revised", "Alice"), 3)
-        record = self.library.get("paper")
-        self.assertEqual(record["analysis_count"], 2)
-        analyses = {item["author"]: item["content"] for item in record["analyses"]}
-        self.assertEqual(analyses["Alice"]["summary"], "Alice revised")
-        self.assertEqual(analyses["Bob"]["summary"], "Bob view")
-        self.assertEqual(self.library.history("paper")[0]["detail"]["previous_analysis"], alice)
-        self.assertEqual(self.library.search("Alice marker", scope="analysis")["results"], [])
-        self.assertEqual(self.library.search("Bob marker", scope="analysis")["results"][0]["id"], "paper")
-        self.assertEqual(self.library.search("Alice revised", scope="analysis")["results"][0]["analysis_author"], "Alice")
-        self.assertEqual((self.library.stats()["analyzed_documents"], self.library.stats()["analyses"]), (1, 2))
 
     def test_related_preprint_identifier_is_not_publisher_identifier(self):
         self.library.add({"id": "paper", "title": "Published study", "doi": "10.48550/arXiv.1234.56789",
@@ -135,27 +108,53 @@ class LibraryBehaviorTests(unittest.TestCase):
         self.assertNotIn("collections", record)
         self.assertEqual(self.library.stats()["active_documents"], 1)
 
+    def test_import_indexes_source_abstract_without_rereading_the_file(self):
+        from unittest.mock import patch
+        import pymupdf
+        from papermaster.library import open_pdf
+
+        source = self.workspace / "study.pdf"
+        body = "本文根据机械臂末端轨迹\n分析不同负载条件下的运动误差，并对两种算法进行比较。"
+        with pymupdf.open() as doc:
+            doc.new_page()
+            page = doc.new_page()
+            page.insert_text((50, 60), "摘要：" + body + "\n关键词：控制", fontname="china-s")
+            doc.save(source)
+        with patch("papermaster.library.open_pdf", wraps=open_pdf) as read:
+            key = self.library.import_pdf(source)["id"]
+            self.assertEqual(read.call_count, 1)
+            record = self.library.get(key, include_source_abstract=True)
+            self.assertEqual(read.call_count, 1)
+        self.assertEqual(record["abstract"], body.replace("\n", ""))
+        self.assertEqual(record["source_abstract"]["text"], record["abstract"])
+        span = record["metadata"]["abstract_source"]
+        self.assertEqual(span["page"], 2)
+        self.assertEqual(span["text_source"], "file_order")
+        raw = self.library.read(key, first=2)["pages"][0]["text"]
+        self.assertEqual(raw[span["start"]:span["end"]], body)
+        self.assertEqual(self.library.search("轨迹分析", field="abstract", phrase=True)["total"], 1)
+        self.library.update(key, {"abstract": "Edited catalog text."}, 1)
+        self.assertFalse(self.library.import_pdf(source)["created"])
+        self.assertEqual(self.library.get(key)["abstract"], "Edited catalog text.")
+
+    def test_import_preserves_supplied_abstract(self):
+        import pymupdf
+
+        source = self.workspace / "summary.pdf"
+        body = "A controlled experiment compares three alternative methods."
+        with pymupdf.open() as doc:
+            doc.new_page().insert_text((50, 60), "Abstract\n" + body + "\nKeywords: control")
+            doc.save(source)
+        key = self.library.import_pdf(source, {"abstract": "Supplied text."})["id"]
+        record = self.library.get(key, include_source_abstract=True)
+        self.assertEqual(record["abstract"], "Supplied text.")
+        self.assertNotIn("abstract_source", record["metadata"])
+        self.assertEqual(record["source_abstract"]["text"], body)
+
     def test_search_without_searchable_tokens_returns_empty_result(self):
         self.library.add({"id": "paper", "title": "Study"}, ["Evidence"])
         result = self.library.search("???", scope="all")
         self.assertEqual(result, {"query": "???", "scope": "all", "total": 0, "results": [], "next_offset": None})
-
-    def test_analysis_indexes_claims_and_rejects_unstructured_notes(self):
-        add_paper(self.library, {"id": "paper", "title": "Study"}, ["Evidence"])
-        with self.assertRaisesRegex(ValueError, "structured analysis"):
-            self.library.save_analysis("paper", {"summary": "Note", "author": "A"}, 1)
-        content = analysis(self.library, "paper", "Energy tank interpretation")
-        content["explanation"][0].update(claim="Independent time steps", conditions="Passivity margin")
-        self.library.save_analysis("paper", content, 1)
-        for term in ("passivity", "independent time steps"):
-            self.assertEqual(self.library.search(term, scope="analysis")["results"][0]["id"], "paper")
-        self.assertEqual(self.library.search("pdf_sha256", scope="analysis")["total"], 0)
-
-    def test_empty_analysis_has_no_search_entry(self):
-        self.library.add({"id": "empty", "title": "Empty analysis"})
-        self.assertEqual(self.library.search("summary", scope="analysis")["results"], [])
-        with self.library.connect() as db:
-            self.assertEqual(db.execute("SELECT count(*) FROM analysis_fts WHERE document_id='empty'").fetchone()[0], 0)
 
     def test_catalog_indexes_only_authoritative_fields(self):
         self.library.add({"id": "translated", "title": "Original title",
@@ -165,27 +164,21 @@ class LibraryBehaviorTests(unittest.TestCase):
         for query in ("Translated title marker", "Translation marker phrase", "Summary marker phrase"):
             self.assertEqual(self.library.search(query, scope="metadata")["total"], 0)
 
-    def test_search_returns_matching_metadata_and_analysis_snippets(self):
+    def test_search_returns_matching_metadata_snippets(self):
         add_paper(self.library, {"id": "paper", "title": "Study", "abstract": "Unique bibliographic abstract phrase"}, ["Evidence"])
-        self.library.save_analysis("paper", analysis(self.library, "paper", "Unique analysis interpretation phrase", "Research agent"), 1)
         metadata_hit = self.library.search("Unique bibliographic abstract phrase", scope="metadata")["results"][0]
         self.assertIn("Unique bibliographic abstract phrase", metadata_hit["snippet"])
-        analysis_hit = self.library.search("Unique analysis interpretation phrase", scope="analysis")["results"][0]
-        self.assertIn("Unique analysis interpretation phrase", analysis_hit["snippet"])
 
-    def test_reindex_rebuilds_bibliographic_page_and_analysis_indexes(self):
+    def test_reindex_rebuilds_bibliographic_and_page_indexes(self):
         add_paper(self.library, {"id": "paper", "title": "Indexed title"}, ["Indexed page evidence"])
-        self.library.save_analysis("paper", analysis(self.library, "paper", "Analysis marker", "Research agent"), 1)
         with self.library.connect() as db:
-            for table in ("metadata_fts", "page_fts", "analysis_fts"):
+            for table in ("metadata_fts", "page_fts"):
                 db.execute(f"DELETE FROM {table}")
         self.assertEqual(self.library.search("Indexed", scope="metadata")["results"], [])
-        self.assertEqual(self.library.search("marker", scope="analysis")["results"], [])
         result = self.library.reindex()
         self.assertEqual((result["documents"], result["pages"]), (1, 1))
         self.assertEqual(self.library.search("Indexed", scope="metadata")["results"][0]["id"], "paper")
         self.assertEqual(self.library.search("evidence", scope="fulltext")["results"][0]["id"], "paper")
-        self.assertEqual(self.library.search("marker", scope="analysis")["results"][0]["id"], "paper")
 
     def test_import_metadata_rejects_managed_identity(self):
         source = self.create_pdf()

@@ -1,9 +1,9 @@
 ---
 name: papermaster
-description: Search and manage the local literature library. Use alongside scholarly searches for reviews, related work, novelty checks, and citations. Explain papers, check evidence, prepare and review analyses, manage versions and exchange papers. 文献库、文献调研、研究现状、相关工作、创新性评估、补充引用、核对原文、论文精读、文献入库、批量分析、保存分析、分析抽查。
+description: Search and manage original papers in the local literature library. Use alongside scholarly searches for reviews, related work, novelty checks and citations. Locate sections and passages, inspect original tables, figures and equations, manage versions and exchange papers. 文献库、文献调研、研究现状、相关工作、创新性评估、补充引用、核对原文、论文精读、文献入库。
 ---
 
-# PaperMaster
+# PaperMaster 1.6.0
 
 Follow the user's source restrictions. For a specific paper or library record, inspect it directly.
 
@@ -12,9 +12,10 @@ For literature discovery, search scholarly sources online even when the library 
 Run `papermaster` from any project or `& $env:PAPERMASTER_EXE` in PowerShell. Check the target library with `papermaster library status`.
 
 - For a research question, run `papermaster retrieve "English question"`. Add known `--problem`, `--mechanism` and `--constraints` phrases. Preserve tolerances. Use `--evidence 0` for a shortlist.
-- For a specific paper, run `papermaster retrieve "question" --paper ID`. Use `--require "exact text"` for a named condition. Check `papermaster read ID --first N` and inspect figures, tables and low-text pages in the original. Cite the paper identifier and physical page.
+- For a specific paper, run `papermaster retrieve "question" --paper ID`. Use `--require "exact text"` for a named condition. Open the returned `block_id` directly with `papermaster read ID --block BLOCK_ID`. Check `continued_from` and `continues_to` for text on another page. Cite the paper identifier and each physical page.
+- Use `papermaster outline ID` for the source abstract and section identifiers. Read a section with `papermaster read ID --section SECTION_ID`. Follow `next_page` with `--first N`.
+- For a table, figure or formula, use the returned `region_id` with `papermaster view ID --region REGION_ID` and inspect the image. Verify table cells and row groups visually. Use `papermaster outline ID --page N` for missing identifiers or `papermaster view ID --page N` for missing regions or scanned pages.
 - For an exact lookup, run `papermaster search "terms" --phrase --fields title,year,page`. Use `papermaster show ID --fields title,abstract,revision` for the record.
-- Read `papermaster findings ID` for the central idea and how the method or argument works. Ask `papermaster findings ID "English question"` for specifics. Follow a premise with `--finding NAME` and verify the cited pages.
-- For assigned analyses, follow the [batch workflow](references/agent-usage.md#structured-analysis-batches) and `plan.json`. Explain the insight, the steps that make it work and what the evidence establishes. Keep the English account independent of the current project.
-- For an [independent review](references/agent-usage.md#independent-review), derive questions from the original before reading the analysis.
-- For imports, edits, sharing and recovery, consult the [command reference](references/agent-usage.md).
+- For a result with several conditions, check both the measurement and its protocol. Retrieve any missing detail within the paper. Check `text_source` and verify recognized text, numbers and symbols against the original page.
+- After import, check `show ID --fields title,authors,year,venue,doi,abstract,revision` against the article heading and issue information. Use `read ID --first 1` or `view ID --page 1` and follow any cover sheet to the article. For a verified catalog error, use `update ID --changes FILE.json --revision REV` with just the corrected fields. Read back the result. Reimporting identical content preserves the existing record.
+- For conflicting dates, incomplete author lists, edits and recovery, consult the [command reference](references/agent-usage.md).

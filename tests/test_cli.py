@@ -8,7 +8,6 @@ import tempfile
 import unittest
 
 from papermaster.library import Library
-from tests.records import analysis
 
 
 class CliTests(unittest.TestCase):
@@ -28,6 +27,19 @@ class CliTests(unittest.TestCase):
         self.assertEqual(result.returncode, expected, msg=result.stderr or result.stdout)
         return result
 
+    def test_outline_section_and_view(self):
+        source = self.create_pdf("example.pdf", "1 Introduction")
+        key = json.loads(self.run_cli("import", str(source)).stdout)["id"]
+        heading = json.loads(self.run_cli("outline", key).stdout)["sections"][0]
+        section = json.loads(self.run_cli("read", key, "--section", heading["section_id"]).stdout)
+        self.assertEqual(section["pages"][0]["text"].strip(), "1 Introduction")
+        output = self.workspace / "original.png"
+        image = json.loads(self.run_cli("view", key, "--page", "1", "--output", str(output)).stdout)
+        self.assertEqual(Path(image["image"]), output)
+        self.assertGreater(output.stat().st_size, 0)
+        self.run_cli("view", key, "--page", "0", expected=1)
+        self.run_cli("read", key, "--first", "1", "--block", f"{key}:page:1:block:0", expected=1)
+
     def test_retrieve_and_verify_original_page(self):
         source = self.create_pdf("source.pdf", "Experimental torque was 2 Nm.")
         self.run_cli("import", str(source))
@@ -36,6 +48,9 @@ class CliTests(unittest.TestCase):
         self.assertEqual(json.loads(self.run_cli("library", "index", "--status").stdout), status)
         results = json.loads(self.run_cli("retrieve", "torque", "--paper", "0001", "--require", "2 Nm").stdout)
         excerpt = results["results"][0]["evidence"][0]
+        self.assertEqual(status["structured"], 1)
+        block = json.loads(self.run_cli("read", "0001", "--block", excerpt["block_id"]).stdout)
+        self.assertIn("2 Nm", block["text"])
         page = json.loads(self.run_cli("read", "0001").stdout)["pages"][0]
         self.assertEqual(page["evidence_id"], excerpt["evidence_id"])
         self.assertIn(excerpt["quote"], page["text"])
@@ -53,74 +68,6 @@ class CliTests(unittest.TestCase):
         path = self.workspace / name
         path.write_text(json.dumps(value), encoding="utf-8")
         return path
-
-    def test_analysis_batch_resumes_per_paper(self):
-        for key in ("first", "second", "third"):
-            self.run_cli("import", str(self.create_pdf(key + ".pdf", key + " observation")))
-        folder = self.workspace / "tasks"
-        summary = json.loads(self.run_cli("batch", "plan", "--output", str(folder)).stdout)
-        self.assertEqual((summary["pending"], summary["pages"]), (3, 3))
-        tasks = json.loads((folder / "plan.json").read_text(encoding="utf-8"))["tasks"]
-        self.assertEqual([task["id"] for task in tasks], ["0003", "0002", "0001"])
-        self.run_cli("batch", "plan", "--output", str(folder), expected=1)
-
-        for task in tasks[1:]:
-            self.write_json(f"tasks/results/{task['id']}.json", {
-                "author": "Research agent", "summary": "Observed event", "extracted_on": "2026-12-23",
-                "pdf_sha256": task["pdf_sha256"], "coverage": {"inspected_pages": [1]},
-                "explanation": [{"claim": "First observation.", "name": "event", "attribution": "authors",
-                             "question": "What changed in the first observation?",
-                             "evidence": [{"page": 1, "quote": "first observation"}]}],
-            })
-        preview = json.loads(self.run_cli("batch", "import", str(folder), expected=3).stdout)
-        self.assertEqual((preview["ready"], preview["waiting"]), (["0001"], ["0003"]))
-        self.assertIn("quotation", preview["errors"][0]["error"])
-        self.assertEqual(json.loads(self.run_cli("library", "status").stdout)["analyzed_documents"], 0)
-        saved = json.loads(self.run_cli("batch", "import", str(folder), "--apply", expected=3).stdout)
-        self.assertEqual(saved["imported"], ["0001"])
-        again = json.loads(self.run_cli("batch", "import", str(folder), "--apply", expected=3).stdout)
-        self.assertEqual((again["current"], again["imported"]), (["0001"], []))
-        paper = json.loads(self.run_cli("show", "0001", "--analyses").stdout)
-        self.assertEqual(paper["revision"], 2)
-        self.assertEqual([a["content"]["summary"] for a in paper["analyses"]], ["Observed event"])
-        finding = json.loads(self.run_cli("findings", "0001", "--finding", "event").stdout)
-        self.assertEqual(finding["finding"]["evidence"][0]["quote"], "first observation")
-        self.assertEqual(json.loads(self.run_cli("batch", "plan", "--limit", "1").stdout)["pending"], 2)
-        retry = self.workspace / "revision"
-        self.run_cli("batch", "plan", "--paper", "0001", "--output", str(retry))
-        content = paper["analyses"][0]["content"] | {"summary": "Revised observation"}
-        self.write_json("revision/results/0001.json", content)
-        self.assertEqual(json.loads(self.run_cli("batch", "import", str(retry), "--apply").stdout)["imported"], ["0001"])
-        self.assertEqual(json.loads(self.run_cli("batch", "import", str(retry), "--apply").stdout)["current"], ["0001"])
-        self.assertEqual(json.loads(self.run_cli("findings", "0001").stdout)["summary"], "Revised observation")
-        self.run_cli("trash", "0003", "--reason", "Retired from this batch")
-        changes = self.write_json("changes.json", {"year": 2024})
-        self.run_cli("update", "0002", "--changes", str(changes), "--revision", "1")
-        report = json.loads(self.run_cli("batch", "import", str(folder), "--apply", expected=3).stdout)
-        self.assertEqual([item["id"] for item in report["errors"]], ["0003", "0002"])
-        self.assertIn("Record changed", report["errors"][1]["error"])
-
-    def test_review_existing_paper_without_rewriting_it(self):
-        source = self.create_pdf("review.pdf", "Momentum carries the signal.")
-        key = json.loads(self.run_cli("import", str(source)).stdout)["id"]
-        library = Library(self.root)
-        content = analysis(library, key, "Momentum transmits the signal.")
-        library.save_analysis(key, content, 1)
-        folder = self.workspace / "audit"
-        self.run_cli("batch", "plan", "--paper", key, "--output", str(folder))
-        question = {"question": "What carries the signal?", "expected": "Momentum",
-                    "evidence": [{"page": 1, "quote": "Momentum carries the signal."}]}
-        review = {"pdf_sha256": content["pdf_sha256"], "questions": [question]}
-        self.write_json(f"audit/reviews/{key}.json", review)
-        packet = json.loads(self.run_cli("batch", "review", str(folder), key).stdout)
-        self.assertEqual(packet["questions"], [question["question"]])
-        self.assertNotIn("expected", packet)
-        review.update(review_id=packet["review_id"], reviewer="Examiner")
-        question.update(answer="Momentum", verdict="supported", reason="The carrier matches the paper.")
-        self.write_json(f"audit/reviews/{key}.json", review)
-        report = json.loads(self.run_cli("batch", "review", str(folder), key, "--report").stdout)
-        self.assertEqual(report["counts"], {"supported": 1})
-        self.assertEqual(library.get(key)["revision"], 2)
 
     def test_import_validation_and_revisioned_management(self):
         source = self.create_pdf("study.pdf", "Original research evidence")
@@ -152,21 +99,17 @@ class CliTests(unittest.TestCase):
         result = self.run_cli("update", identifier, "--changes", str(changes), "--revision", "1", expected=1)
         self.assertIn("revision_conflict", result.stderr)
 
-        self.run_cli("analysis", identifier, expected=2)
-        folder = self.workspace / "batch"
-        self.run_cli("batch", "plan", "--paper", identifier, "--output", str(folder))
-        self.write_json(f"batch/results/{identifier}.json", analysis(Library(self.root), identifier, "Evidence on physical page 1."))
-        self.run_cli("batch", "import", str(folder), "--apply")
-        shown = json.loads(self.run_cli("show", identifier, "--analyses").stdout)
-        self.assertEqual(shown["analysis_count"], 1)
-        self.assertEqual(shown["analyses"][0]["content"]["summary"], "Evidence on physical page 1.")
-        self.assertNotIn("analyses", json.loads(self.run_cli("show", identifier).stdout))
+        self.run_cli("batch", "plan", expected=2)
+        self.run_cli("findings", identifier, expected=2)
+        self.run_cli("search", "--scope", "analysis", expected=2)
+        self.run_cli("show", identifier, "--analyses", expected=2)
+        self.assertNotIn("analyses", record)
 
         replacement_source = self.create_pdf("replacement.pdf", "Replacement evidence")
         replacement_metadata = self.write_json("replacement.json", {"title": "Replacement"})
         replacement = json.loads(self.run_cli(
             "import", str(replacement_source), "--metadata", str(replacement_metadata)).stdout)["id"]
-        result = self.run_cli("replace", identifier, replacement, "--revision", "3")
+        result = self.run_cli("replace", identifier, replacement, "--revision", "2")
         self.assertEqual(json.loads(result.stdout)["status"], "trashed")
 
         pages = json.loads(self.run_cli("read", identifier, "--first", "1").stdout)
@@ -178,6 +121,26 @@ class CliTests(unittest.TestCase):
         self.run_cli("library", "purge", identifier, "--confirm-permanent")
         result = self.run_cli("library", "purge", "--all", "--confirm-permanent")
         self.assertEqual(json.loads(result.stdout)["deleted"], 0)
+
+    def test_agent_corrects_a_reused_import_without_overwriting_newer_edits(self):
+        source = self.create_pdf("study.pdf", "Journal of Measurement, VOL. 5, 2024")
+        supplied = self.write_json("import.json", {"year": 2021, "venue": "Old Journal"})
+        key = json.loads(self.run_cli("import", str(source), "--metadata", str(supplied)).stdout)["id"]
+        fields = "title,authors,year,venue,abstract,revision"
+        before = json.loads(self.run_cli("show", key, "--fields", fields).stdout)
+        edits = {"title": "Study", "authors": ["Jo Lee", "Jill Tan"], "year": 2024,
+                 "venue": "Journal of Measurement", "abstract": "Original author abstract."}
+        change = self.write_json("edits.json", edits)
+        command = ("update", key, "--changes", str(change), "--revision", str(before["revision"]))
+        self.run_cli(*command)
+        self.assertIn("revision_conflict", self.run_cli(*command, expected=1).stderr)
+        duplicate = json.loads(self.run_cli("import", str(source), "--metadata", str(supplied)).stdout)
+        self.assertFalse(duplicate["created"])
+        self.assertEqual(json.loads(self.run_cli("show", key, "--fields", fields).stdout),
+                         edits | {"id": key, "revision": before["revision"] + 1})
+        self.assertIn("update", self.run_cli("library", "history", key).stdout)
+        self.assertEqual(json.loads(self.run_cli("search", "Measurement", "--field", "venue").stdout)["total"], 1)
+        self.assertEqual(json.loads(self.run_cli("search", "Old", "--field", "venue").stdout)["total"], 0)
 
     def test_partial_batch_continues_after_bad_files(self):
         good = self.create_pdf("valid.pdf", "Valid article")
@@ -200,7 +163,11 @@ class CliTests(unittest.TestCase):
         self.assertEqual((moved["id"], moved["created"]), (first["id"], False))
         self.create_pdf("article.pdf", "Second version")
         second = json.loads(self.run_cli("import", str(source)).stdout)
-        self.assertEqual(second["previous_id"], first["id"])
+        self.assertNotIn("previous_id", second)
+        record = json.loads(self.run_cli("show", second["id"]).stdout)
+        self.assertNotIn("source_path", record)
+        self.assertNotIn("source_path", record["metadata"])
+        self.assertNotIn("article.pdf", self.run_cli("library", "history", second["id"]).stdout)
         self.assertNotEqual(second["id"], first["id"])
         self.assertIn("First version", self.run_cli("read", first["id"]).stdout)
         self.assertIn("Second version", self.run_cli("read", second["id"]).stdout)
@@ -211,7 +178,7 @@ class CliTests(unittest.TestCase):
         first = self.create_pdf("first.pdf", "Shared term")
         second = self.create_pdf("second.pdf", "Shared term twice")
         self.run_cli("import", str(first), str(second))
-        result = json.loads(self.run_cli("search", "--ids-only", "--without-analysis", "--recent", "7").stdout)
+        result = json.loads(self.run_cli("search", "--ids-only", "--recent", "7").stdout)
         self.assertEqual(result, {"total": 2, "results": ["0002", "0001"], "next_offset": None})
         hits = json.loads(self.run_cli("search", "Shared", "--fields", "revision,page", "--limit", "1").stdout)
         self.assertEqual(hits["total"], 2)
@@ -219,9 +186,9 @@ class CliTests(unittest.TestCase):
         self.assertEqual(set(hits["results"][0]), {"id", "revision", "page"})
         single = json.loads(self.run_cli("show", "0001", "--fields", "year").stdout)
         self.assertEqual(single, {"id": "0001", "year": None})
-        response = self.run_cli("show", "0002", "bad", "0001", "--fields", "revision", "--analyses", expected=3)
+        response = self.run_cli("show", "0002", "bad", "0001", "--fields", "revision", expected=3)
         batch = json.loads(response.stdout)
-        self.assertEqual(batch["results"], [{"id": key, "revision": 1, "analyses": []} for key in ("0002", "0001")])
+        self.assertEqual(batch["results"], [{"id": key, "revision": 1} for key in ("0002", "0001")])
         self.assertEqual(batch["errors"][0]["id"], "bad")
         self.run_cli("show", "bad", "unknown", expected=1)
         self.run_cli("search", "--ids-only", "--fields", "title", expected=2)
@@ -248,7 +215,7 @@ class CliTests(unittest.TestCase):
         connection = sqlite3.connect(self.root / "library.sqlite3")
         try:
             with connection:
-                for table in ("metadata_fts", "page_fts", "analysis_fts"):
+                for table in ("metadata_fts", "page_fts"):
                     connection.execute(f"DELETE FROM {table}")
         finally:
             connection.close()
@@ -267,8 +234,6 @@ class CliTests(unittest.TestCase):
     def test_import_bundle_command(self):
         source = self.create_pdf("share.pdf", "Shared evidence")
         identifier = json.loads(self.run_cli("import", str(source)).stdout)["id"]
-        library = Library(self.root)
-        library.save_analysis(identifier, analysis(library, identifier, "Shared view", "Alice"), 1)
         bundle = self.workspace / "share.papermaster"
         self.run_cli("share", "export", identifier, "--output", str(bundle))
         destination = self.workspace / "destination"
@@ -282,25 +247,21 @@ class CliTests(unittest.TestCase):
     def test_import_bundle_resolution_file(self):
         source = self.create_pdf("shared.pdf", "Shared evidence")
         identifier = json.loads(self.run_cli("import", str(source)).stdout)["id"]
-        library = Library(self.root)
-        library.save_analysis(identifier, analysis(library, identifier, "Shared view", "Alice"), 1)
+        Library(self.root).update(identifier, {"venue": "Shared venue"}, 1)
         bundle = self.workspace / "shared.papermaster"
         self.run_cli("share", "export", identifier, "--output", str(bundle))
         destination = self.workspace / "destination"
         local_id = json.loads(self.run_cli("import", str(source), root=destination).stdout)["id"]
-        library = Library(destination)
-        library.save_analysis(local_id, analysis(library, local_id, "Local view", "Alice"), 1)
+
         report = json.loads(self.run_cli("share", "import", str(bundle), root=destination).stdout)
         item = report["documents"][0]
         self.assertEqual(item["status"], "same_file")
-        self.assertEqual(item["analysis_conflicts"][0]["author"], "Alice")
-        resolutions = self.write_json("resolutions.json", {item["key"]: {**item["existing"], "resolution": "keep-shared"}})
+        resolutions = self.write_json("resolutions.json", {item["key"]: {**item["existing"], "resolution": "keep-local"}})
         result = json.loads(self.run_cli(
             "share", "import", str(bundle), "--resolutions", str(resolutions), root=destination).stdout)
         self.assertEqual((result["merged"], result["errors"]), (1, 0))
-        shown = json.loads(self.run_cli("show", local_id, "--analyses", root=destination).stdout)
-        self.assertEqual(shown["analyses"][0]["content"]["summary"], "Shared view")
-        self.assertEqual(shown["analyses"][0]["origin"], "shared")
+        shown = json.loads(self.run_cli("show", local_id, root=destination).stdout)
+        self.assertEqual(shown["venue"], "Shared venue")
         self.run_cli("share", "import", str(bundle), "--apply", "--resolutions", str(resolutions),
                      root=destination, expected=2)
 

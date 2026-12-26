@@ -6,7 +6,7 @@ import json
 import re
 
 from .library import doi_key, title_key, tokens
-from .retrieval_index import DIMENSIONS, catalog, infer, models_available, open_index, snapshot, source_pages, synchronize
+from .retrieval_index import DIMENSIONS, catalog, index_structure, infer, models_available, open_index, snapshot, synchronize
 
 
 PREFIX = "Represent this sentence for searching relevant passages: "
@@ -87,82 +87,43 @@ def select_papers(query, records, papers, order, limit):
     return selected, candidates
 
 
-def passages(db, row, candidates, words, width):
-    expression = " OR ".join(f'"{word}"' for word in words)
-    matches = db.execute("""SELECT rowid,page,snippet(passages,0,'','','',48),text FROM passages
-                            WHERE passages MATCH ? AND rowid BETWEEN ? AND ? AND page>0
-                            ORDER BY rank,rowid LIMIT 80""",
-                         (expression, row["first"], row["last"])) if expression else []
-    excerpts = {key: (page, quote, text) for key, page, quote, text in matches}
-    selected = {}
-    for identifier in dict.fromkeys([*excerpts, *candidates]):
-        if identifier in excerpts:
-            page, quote, text = excerpts[identifier]
-        else:
-            page, text = db.execute("SELECT page,text FROM passages WHERE rowid=?", (identifier,)).fetchone()
-            quote = text[:350]
-        if page and page not in selected:
-            # SQLite snippets can skip text after an embedded null in a formula.
-            if quote not in text:
-                start = max(0, text.find(quote[:32]))
-                quote = text[start:start + 350]
-            selected[page] = quote[:width].strip() if width <= 350 else context(text, quote, width)
-            if len(selected) == 12:
-                break
-    return selected
-
-
-def context(text, quote, width):
-    center = text.find(quote) + len(quote) // 2
-    start = max(0, min(center - width // 2, len(text) - width))
-    end = start + width
-    if start and (boundary := text.find(" ", start, start + 32)) >= 0:
-        start = boundary + 1
-    if end < len(text) and (boundary := text.rfind(" ", end - 32, end)) >= 0:
-        end = boundary
-    return text[start:end].strip()
-
-
 def size(value):
     return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
 
 
-def add_evidence(db, library, response, valid, records, candidates, words, count, rerank, require):
-    groups, pairs = [], []
-    width = min(1200, 10500 // (max(1, len(response["results"])) * count))
-    for item in response["results"]:
+def add_evidence(db, library, response, records, candidates, query, keywords, count, rerank, require, scoped):
+    from .evidence import evidence, rank, select, stem
+    focus = re.sub(r"(?i)^(?:in|for|when)\s+[^,]+,\s+(?=(?:what|where|when|how|which|why|describe)\b)", "", query)
+    split = r"(?i)\s+and\s+(?=(?:what|where|when|why|how|which|who|does)\b)|\?\s+"
+    clauses = re.split(split, focus, maxsplit=count-1) if count > 1 and not require else [query]
+    aspects = [(q, terms(q+" "+keywords)) for q in clauses if q.strip()] or [(query, terms(query))]
+    results = response["results"]
+    batches = []
+    for index, item in enumerate(results):
         key = item["id"]
-        title = set(terms(item["title"]))
-        focus = [word for word in words if word not in title] or words
-        group = passages(db, valid[key], candidates[key], focus, width)
-        if require and not valid[key]["issue"]:
-            matching = {}
-            pattern = re.compile(re.escape(require), re.I)
-            for page, original in source_pages(library, records[key]):
-                text = " ".join(original.split())
-                if match := pattern.search(text):
-                    matching[page] = context(text, match.group(), width)
-            item["matching_pages"] = len(matching)
-            group = {page: matching[page] for page in dict.fromkeys([*group, *matching]) if page in matching}
-            group = dict(list(group.items())[:12])
-        groups.append(group)
-        pairs.extend((" ".join(focus), quote) for quote in group.values())
-    if pairs and rerank:
-        scores = iter(infer("reranker", pairs))
-        for index, group in enumerate(groups):
-            relevance = dict(zip(group, scores))
-            order = fusion([group, sorted(group, key=relevance.get, reverse=True)])
-            groups[index] = {page: group[page] for page in order}
+        if "source_error" in item or item["source"] != "stored_pages":
+            continue
+        if require:
+            library._document_fingerprint(records[key])
+        title = {stem(w) for w in terms(item["title"])}
+        preview = index >= 2 and not scoped
+        width = 180 if preview else (320 if scoped else 640)
+        pages, groups, matching = rank(db, library, key, candidates[key], aspects, title, require,
+                                       rerank, 3 if preview else 9)
+        if require:
+            item["matching_pages"] = matching
+        batches.append((item, pages, select(groups, 1 if preview else count), width,
+                        query if scoped or index == 0 else ""))
     remaining = RESPONSE_BYTES - size(response)
-    for rank in range(count):
-        for item, group in zip(response["results"], groups):
-            if rank >= len(group):
+    for i in range(count):
+        for item, pages, chosen, width, visual_query in batches:
+            if i >= len(chosen):
                 continue
-            page, quote = list(group.items())[rank]
-            evidence = {"page": page, "evidence_id": f"{item['id']}:page:{page}", "quote": quote}
-            cost = size(evidence) + int(rank > 0)
+            key = item["id"]
+            hit = evidence(library, key, pages, chosen[i], width, records[key]["sources"], visual_query)
+            cost = size(hit) + int(bool(item["evidence"]))
             if cost <= remaining:
-                item["evidence"].append(evidence)
+                item["evidence"].append(hit)
                 remaining -= cost
 
 
@@ -215,7 +176,7 @@ def retrieve(library, query, *, problem="", mechanism="", constraints="", keywor
         for key in scope or selected:
             paper, row = records[key], valid[key]
             item = {"id": key, "title": paper["title"][:300], "year": paper["year"],
-                    "source": "file_order" if paper["file_path"] else "stored_pages", "evidence": []}
+                    "source": "stored_pages", "evidence": []}
             if row["issue"]:
                 item["source_error"] = row["issue"]
             elif not row["pages"]:
@@ -225,7 +186,20 @@ def retrieve(library, query, *, problem="", mechanism="", constraints="", keywor
                 item["low_text_pages"] = low[:20]
                 item["low_text_count"] = len(low)
             response["results"].append(item)
-        if evidence:
-            add_evidence(db, library, response, valid, records, candidates, terms(query + " " + keywords),
-                         evidence, bool(ready), " ".join(require.split()))
+        if evidence and response["results"]:
+            sources = [item["id"] for item in response["results"]
+                       if item["source"] == "stored_pages" and "source_error" not in item]
+            missing = [key for key in sources if not valid[key]["structured"]]
+            if missing:
+                db.rollback()
+                for key in missing:
+                    index_structure(db, library, records[key])
+                db.execute("BEGIN")
+                for key in sources:
+                    if not db.execute("""SELECT 1 FROM papers JOIN structures USING(id)
+                                         WHERE id=? AND stamp=? AND first=?""",
+                                      (key, records[key]["stamp"], valid[key]["first"])).fetchone():
+                        raise ValueError("The library changed during indexing. Repeat the search.")
+            add_evidence(db, library, response, records, candidates, query, keywords,
+                         evidence, bool(ready), " ".join(require.split()), bool(scope))
         return response

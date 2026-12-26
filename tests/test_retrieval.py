@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from papermaster.library import Library, tokens
-from tests.records import add_paper, analysis
+from tests.records import add_paper
 
 
 class RetrievalTests(unittest.TestCase):
@@ -19,8 +19,7 @@ class RetrievalTests(unittest.TestCase):
             record = {"id": f"{number:04d}", "title": "Control" if number % 3 == 1 else "Study",
                       "authors": ["Researcher"], "year": 2010 + number, "abstract": "机器人"}
             pages = ["Control", "Control"] if number % 3 != 0 else ["Other"]
-            analyses = [{"author": "A", "summary": "Control"}] if number % 3 == 0 else []
-            add_paper(self.library, record, pages, analyses)
+            add_paper(self.library, record, pages)
         self.library.trash("0008", "Retired")
         with self.library.connect() as db:
             db.execute("UPDATE documents SET created_at='2026-12-12T12:00:00+00:00'")
@@ -43,7 +42,7 @@ class RetrievalTests(unittest.TestCase):
         scopes = ("all", "fulltext")
         before = [self.library.search("Control", scope=scope) for scope in scopes]
         for _ in range(2):
-            self.assertEqual(self.library.reindex(), {"documents": 9, "pages": 15, "analyses": 3})
+            self.assertEqual(self.library.reindex(), {"documents": 9, "pages": 15})
             self.assertEqual([self.library.search("Control", scope=scope) for scope in scopes], before)
         self.assertEqual(before[0]["results"][0]["match_source"], "metadata")
         self.assertEqual(before[1]["results"][0]["match_source"], "fulltext")
@@ -58,24 +57,20 @@ class RetrievalTests(unittest.TestCase):
 
     def test_filtered_counts_and_import_time_boundary(self):
         with patch("papermaster.library.now", return_value="2026-12-13T12:00:00+00:00"):
-            filters = {"recent": 1, "without_analysis": True, "ids_only": True}
+            filters = {"recent": 1, "ids_only": True}
             listing = self.library.list(**filters)
-            self.assertEqual(listing["results"], ["0007", "0005", "0004", "0002"])
+            self.assertEqual(listing["results"], ["0009", "0007", "0006", "0005", "0004", "0003", "0002"])
             self.assertEqual(self.library.list(status="trashed", **filters)["results"], ["0008"])
             search = self.library.search("机器人", **filters)
             self.assertEqual(search["total"], listing["total"])
             self.assertEqual(set(search["results"]), set(listing["results"]))
-            self.assertEqual(self.library.search("Control", scope="analysis", **filters)["total"], 0)
-            self.assertEqual(self.library.list(offset=30, **filters)["total"], 4)
+            self.assertEqual(self.library.list(offset=30, **filters)["total"], 7)
             past = self.library.search("机器人", offset=30, **filters)
-            self.assertEqual((past["total"], past["results"], past["next_offset"]), (4, [], None))
-            self.library.save_analysis("0002", analysis(self.library, "0002", "Notes", "B"), 1)
-            self.assertEqual(self.library.list(**filters)["total"], 3)
-            self.assertEqual(self.library.search("机器人", **filters)["total"], 3)
+            self.assertEqual((past["total"], past["results"], past["next_offset"]), (7, [], None))
 
     def test_combined_pages_match_full_result_and_selected_fields(self):
         for query in ("Control", "机器人"):
-            for scope in ("all", "metadata", "analysis", "fulltext"):
+            for scope in ("all", "metadata", "fulltext"):
                 fetch = lambda **options: self.library.search(query, scope=scope, **options)
                 complete = fetch(limit=200)
                 page, items = 0, []
@@ -87,7 +82,7 @@ class RetrievalTests(unittest.TestCase):
                 self.assertEqual(items, complete["results"])
                 self.assertEqual(len(items), complete["total"])
                 self.assertEqual(fetch(ids_only=True)["results"], [item["id"] for item in items])
-                names = ("id", "score", "page", "analysis_id", "analysis_author", "match_source", "revision")
+                names = ("id", "score", "page", "text_source", "match_source", "revision")
                 expected = [{name: item[name] for name in names if name in item} for item in items]
                 self.assertEqual(fetch(fields=names)["results"], expected)
                 self.assertEqual(fetch(fields="snippet")["results"],
@@ -124,7 +119,7 @@ class RetrievalTests(unittest.TestCase):
         def authorize(action, table, column, database, source):
             if action == sqlite3.SQLITE_READ and (table, column) in {
                 ("documents", "authors"), ("documents", "metadata"), ("documents", "abstract"),
-                ("pages", "text"), ("analyses", "content"),
+                ("pages", "text"),
             }:
                 return sqlite3.SQLITE_DENY
             return sqlite3.SQLITE_OK
@@ -138,17 +133,16 @@ class RetrievalTests(unittest.TestCase):
         with patch.object(self.library, "connect", restricted):
             self.assertEqual(self.library.list(ids_only=True)["total"], 8)
             self.assertEqual(self.library.list(fields="revision")["results"][0], {"id": "0001", "revision": 1})
-            self.assertEqual(self.library.search("Control", ids_only=True)["total"], 8)
-            self.assertEqual(self.library.stats()["analyses"], 3)
-            self.assertEqual(self.library.analysis_plan()["current"], 3)
-            hits = self.library.search("Control", fields="title,analysis_author,page,score,revision")["results"]
-            self.assertEqual(next(item for item in hits if item["id"] == "0003")["analysis_author"], "A")
-            batch = self.library.get_many(["0003", "0001"], fields=["analysis_count", "page_count"])
-            self.assertEqual(batch["results"][0], {"id": "0003", "analysis_count": 1, "page_count": 1})
+            self.assertEqual(self.library.search("Control", ids_only=True)["total"], 5)
+            self.assertEqual(self.library.stats()["active_documents"], 8)
+            hits = self.library.search("Control", fields="title,text_source,page,score,revision")["results"]
+            self.assertEqual(next(item for item in hits if item["id"] == "0002")["text_source"], "file_order")
+            batch = self.library.get_many(["0003", "0001"], fields=["page_count"])
+            self.assertEqual(batch["results"][0], {"id": "0003", "page_count": 1})
 
-    def test_batch_preserves_order_and_analyses(self):
+    def test_batch_preserves_order(self):
         identifiers = ["0003", "0002", "0003"]
-        batch = self.library.get_many(identifiers, include_analysis=True)
+        batch = self.library.get_many(identifiers)
         self.assertEqual(batch["results"], [self.library.get(key) for key in identifiers])
         self.assertEqual(batch["errors"], [])
         for name in ("", "id,,year", "title,unknown", "id FROM documents"):
@@ -166,7 +160,7 @@ class RetrievalTests(unittest.TestCase):
 
         def on_query(statement):
             if statement.startswith("SELECT d.id") and not changes:
-                changes.append(writer.save_analysis("0002", analysis(writer, "0002", "Updated", "B"), 1))
+                changes.append(writer.trash("0002", "Withdrawn"))
 
         @contextmanager
         def reader():
@@ -175,8 +169,8 @@ class RetrievalTests(unittest.TestCase):
                 yield db
 
         with patch.object(self.library, "connect", reader):
-            before = self.library.list(without_analysis=True, ids_only=True)
+            before = self.library.list(ids_only=True)
         self.assertEqual(len(changes), 1)
         self.assertEqual(before["total"], len(before["results"]))
         self.assertIn("0002", before["results"])
-        self.assertNotIn("0002", self.library.list(without_analysis=True, ids_only=True)["results"])
+        self.assertNotIn("0002", self.library.list(ids_only=True)["results"])

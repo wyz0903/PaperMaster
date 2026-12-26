@@ -8,7 +8,6 @@ import sys
 import tempfile
 import unittest
 
-from tests.records import analysis
 from unittest.mock import patch
 
 import pymupdf
@@ -30,7 +29,6 @@ class MaintenanceTests(unittest.TestCase):
                 document.new_page().insert_text((72, 72), "Evidence " + identifier)
                 document.save(source)
             self.library.import_pdf(source)
-        self.library.save_analysis("0001", analysis(self.library, "0001", "Control", "Alice"), 1)
         self.library.trash("0002", "Older paper")
 
     def run_command(self, *args, expected=0):
@@ -56,20 +54,17 @@ class MaintenanceTests(unittest.TestCase):
             self.assertEqual(self.library.read(identifier)["pages"], restored.read(identifier)["pages"])
         self.assertTrue(doctor(destination)["ok"])
         self.assertEqual(restored.reserve_identifier(), "0003")
-        self.assertEqual(self.run_command("doctor")["checked"]["analyses"], 1)
+        self.assertEqual(self.run_command("doctor")["checked"]["pages"], 2)
         with self.assertRaises(ValueError):
             copy_library(backup, destination)
-        self.assertEqual(restored.get("0001")["revision"], 2)
+        self.assertEqual(restored.get("0001")["revision"], 1)
 
-    def test_doctor_finds_missing_changed_and_unrelated_sources(self):
+    def test_doctor_finds_missing_and_changed_sources(self):
         Path(self.library.get("0002")["file_path"]).unlink()
         Path(self.library.get("0001")["file_path"]).write_bytes(b"changed")
-        with self.library.connect() as db:
-            db.execute("UPDATE analyses SET source_fingerprint='wrong'")
         report = self.run_command("doctor", expected=1)
-        self.assertEqual(report["counts"], {"missing_pdf": 1, "pdf_mismatch": 1, "analysis_source_mismatch": 1})
+        self.assertEqual(report["counts"], {"missing_pdf": 1, "pdf_mismatch": 1})
         self.assertNotIn("quote", json.dumps(report))
-        self.assertEqual(self.library.get("0001")["analyses"][0]["source_fingerprint"], "wrong")
         destination = self.workspace / "incomplete"
         with self.assertRaisesRegex(ValueError, "0002"):
             copy_library(self.root, destination)
@@ -83,8 +78,7 @@ class MaintenanceTests(unittest.TestCase):
         with self.library.connect() as db:
             db.execute("DELETE FROM metadata_fts WHERE document_id='0002'")
             db.execute("UPDATE page_fts SET text='stale' WHERE document_id='0001'")
-            db.execute("INSERT INTO analysis_fts VALUES ('orphan',1,'unused')")
-        expected = {"metadata_fts": 1, "page_fts": 1, "analysis_fts": 1}
+        expected = {"metadata_fts": 1, "page_fts": 1}
         self.assertEqual(doctor(self.root)["counts"], expected)
         self.assertEqual(doctor(self.root)["counts"], expected)
         with patch.object(self.library, "_index", side_effect=sqlite3.OperationalError("interrupted")):
@@ -93,15 +87,57 @@ class MaintenanceTests(unittest.TestCase):
         self.assertEqual(doctor(self.root)["counts"], expected)
         self.library.reindex()
         self.assertTrue(doctor(self.root)["ok"])
-        self.assertEqual(self.library.get("0001")["revision"], 2)
+        self.assertEqual(self.library.get("0001")["revision"], 1)
 
-    def test_doctor_checks_finding_evidence_against_the_original(self):
-        content = analysis(self.library, "0001", "Control")
-        content["explanation"][0]["evidence"][0]["quote"] = "Missing evidence"
+    def test_upgrade_cleans_sources_and_preserves_pages_history_and_identifiers(self):
+        private = r"C:\projects\private\paper.pdf"
         with self.library.connect() as db:
-            db.execute("UPDATE analyses SET content=?", (json.dumps(content),))
-            self.library._index(db, "0001")
-        self.assertEqual(doctor(self.root)["counts"], {"invalid_analysis": 1})
+            db.execute("UPDATE settings SET value='5' WHERE key='schema_version'")
+            db.execute("ALTER TABLE documents ADD COLUMN source_path TEXT NOT NULL DEFAULT ''")
+            db.execute("CREATE INDEX documents_source ON documents(source_path)")
+            for identifier in ("0001", "0002"):
+                data = {
+                    "id": identifier, "file_path": f"papers/{identifier}.pdf", "source_path": private,
+                    "source_paths": ["literature/old.pdf"], "source_urls": ["https://example.org/paper"],
+                    "import_provenance": {"record_path": private, "extractor": "embedded"},
+                    "file_state": {"literature/old.pdf": {"size": 23}},
+                    "ocr": {"path": private, "pages": {"13": "The expression ./V is source text."}},
+                    "metadata_evidence": "page 1; provenance: weeks/record.json；verified",
+                }
+                db.execute("UPDATE documents SET metadata=?,source_path=? WHERE id=?", (json.dumps(data), private, identifier))
+                db.execute("UPDATE changes SET detail=? WHERE action='import' AND document_id=?",
+                           (json.dumps({"source": private, "before": {"metadata": data}}), identifier))
+        with self.assertRaisesRegex(ValueError, "upgrade"):
+            Library(self.root, read_only=True)
+        copy_library(self.root, self.workspace / "original")
+        library = Library(self.root)
+        with library.connect() as db:
+            self.assertNotIn("source_path", [col[1] for col in db.execute("PRAGMA table_info(documents)")])
+            self.assertEqual(db.execute("SELECT value FROM settings WHERE key='schema_version'").fetchone()[0], "6")
+        for identifier, status in (("0001", "active"), ("0002", "trashed")):
+            record = library.get(identifier)
+            self.assertEqual(record["status"], status)
+            self.assertIn("Evidence " + identifier, library.read(identifier)["pages"][0]["text"])
+            metadata = record["metadata"]
+            self.assertEqual(metadata["source_urls"], ["https://example.org/paper"])
+            self.assertEqual(metadata["ocr"]["pages"]["13"], "The expression ./V is source text.")
+            self.assertEqual(metadata["file_state"], [{"size": 23}])
+            self.assertEqual(metadata["metadata_evidence"], "page 1; verified")
+            self.assertEqual(metadata["import_provenance"], {"extractor": "embedded"})
+            self.assertEqual(library.history(identifier)[-1]["detail"], {"before": {"metadata": metadata}})
+            self.assertNotRegex(json.dumps(metadata), "private|source_path|literature/|weeks/")
+        self.assertEqual(library.reserve_identifier(), "0003")
+
+    def test_upgrade_rolls_back_invalid_history(self):
+        with self.library.connect() as db:
+            db.execute("UPDATE settings SET value='5' WHERE key='schema_version'")
+            db.execute("ALTER TABLE documents ADD COLUMN source_path TEXT")
+            db.execute("UPDATE changes SET detail='invalid'")
+        with self.assertRaises(json.JSONDecodeError):
+            Library(self.root)
+        with self.library.connect() as db:
+            self.assertIn("source_path", [col[1] for col in db.execute("PRAGMA table_info(documents)")])
+            self.assertEqual(db.execute("SELECT value FROM settings WHERE key='schema_version'").fetchone()[0], "5")
 
     def test_copy_rejects_nested_and_external_paths(self):
         with self.assertRaises(ValueError):

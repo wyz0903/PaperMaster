@@ -2,14 +2,12 @@
 from collections import Counter
 from contextlib import closing
 from itertools import groupby
-import json
 from pathlib import Path
 import shutil
 import sqlite3
 import tempfile
 
-from .findings import check_analyses
-from .library import Library, analysis_text, file_sha256, metadata_text, tokens
+from .library import Library, file_sha256, library_root, metadata_text, tokens
 
 
 def managed_path(root, relative):
@@ -23,8 +21,7 @@ def managed_path(root, relative):
 
 
 def copy_library(source, destination):
-    library = Library(source, read_only=True)
-    source, destination = library.root, Path(destination).resolve()
+    source, destination = library_root(source), Path(destination).resolve()
     if destination.is_relative_to(source) or source.is_relative_to(destination):
         raise ValueError("Choose a destination separate from the source library.")
     if destination.exists() and (not destination.is_dir() or any(destination.iterdir())):
@@ -33,8 +30,13 @@ def copy_library(source, destination):
     with tempfile.TemporaryDirectory(dir=destination.parent) as temporary:
         stage = Path(temporary) / "library"
         (stage / "papers").mkdir(parents=True)
-        with library.connect() as db:
+        database = source / "library.sqlite3"
+        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+            db.row_factory = sqlite3.Row
             db.execute("BEGIN")
+            version = db.execute("SELECT value FROM settings WHERE key='schema_version'").fetchone()
+            if not version or version[0] not in {"5", "6"}:
+                raise ValueError("Choose a PaperMaster library with schema 5 or 6 for backup.")
             rows = db.execute("SELECT id,file_path FROM documents ORDER BY id").fetchall()
             if db.execute("PRAGMA quick_check").fetchone()[0] != "ok" or db.execute("PRAGMA foreign_key_check").fetchone():
                 raise ValueError("Database integrity check failed.")
@@ -75,16 +77,12 @@ def index_rows(db, table, columns):
 def doctor(root):
     library = Library(root, read_only=True)
     issues, counts = [], Counter()
-    checked = {"documents": 0, "files": 0, "pages": 0, "analyses": 0}
+    checked = {"documents": 0, "files": 0, "pages": 0}
 
-    def report(identifier, code, analysis_id=None, count=1):
+    def report(identifier, code):
         issue = {"id": identifier, "issue": code}
-        if analysis_id is not None:
-            issue["analysis_id"] = analysis_id
-        if count > 1:
-            issue["count"] = count
         issues.append(issue)
-        counts[code] += count
+        counts[code] += 1
 
     with library.connect() as db:
         db.execute("BEGIN")
@@ -93,7 +91,7 @@ def doctor(root):
         for row in db.execute("PRAGMA foreign_key_check"):
             report(row[1], "foreign_key")
         indexes = {}
-        for table, columns in (("metadata_fts", "text"), ("page_fts", "number,text"), ("analysis_fts", "analysis_id,text")):
+        for table, columns in (("metadata_fts", "text"), ("page_fts", "number,text")):
             if not db.execute("SELECT 1 FROM sqlite_master WHERE name=?", (table,)).fetchone():
                 report(None, "missing_" + table)
                 continue
@@ -103,7 +101,6 @@ def doctor(root):
             checked["documents"] += 1
             identifier = row["id"]
             fingerprint = row["file_sha256"]
-            source = None
             if row["file_path"]:
                 try:
                     path = managed_path(library.root, row["file_path"])
@@ -115,8 +112,6 @@ def doctor(root):
                         checked["files"] += 1
                         if file_sha256(path) != fingerprint:
                             report(identifier, "pdf_mismatch")
-                        else:
-                            source = path
                 except (ValueError, OSError):
                     report(identifier, "unreadable_pdf")
             elif fingerprint:
@@ -125,34 +120,13 @@ def doctor(root):
             checked["pages"] += len(pages)
             if list(pages) != list(range(1, len(pages) + 1)):
                 report(identifier, "page_sequence")
-            analyses = db.execute("SELECT * FROM analyses WHERE document_id=?", (identifier,)).fetchall()
-            checked["analyses"] += len(analyses)
             expected = {"page_fts": Counter((n, tokens(text)) for n, text in pages.items()),
-                        "analysis_fts": Counter(), "metadata_fts": Counter()}
+                        "metadata_fts": Counter()}
             try:
                 record = library._record(row)
                 expected["metadata_fts"][(tokens(metadata_text(record)),)] += 1
             except (ValueError, TypeError, AttributeError):
                 report(identifier, "invalid_metadata")
-            for analysis in analyses:
-                aid = analysis["id"]
-                try:
-                    content = json.loads(analysis["content"])
-                    if not isinstance(content, dict) or content.get("format") != analysis["format"]:
-                        raise ValueError("Invalid analysis.")
-                except ValueError:
-                    report(identifier, "invalid_analysis", aid)
-                    continue
-                if analysis["source_fingerprint"] != fingerprint or (content.get("pdf_sha256") and content["pdf_sha256"] != fingerprint):
-                    report(identifier, "analysis_source_mismatch", aid)
-                text = analysis_text(content)
-                if text:
-                    expected["analysis_fts"][(aid, tokens(text))] += 1
-                if source:
-                    try:
-                        check_analyses(source, identifier, fingerprint, [content])
-                    except (ValueError, OSError):
-                        report(identifier, "invalid_analysis", aid)
             for table, stream in indexes.items():
                 while current[table] and current[table][0] < identifier:
                     report(current[table][0], table)

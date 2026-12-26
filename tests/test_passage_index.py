@@ -4,10 +4,9 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from tests.records import add_paper
 from unittest.mock import patch
 
-from papermaster.library import Library
+from papermaster.library import Library, file_sha256
 from papermaster.retrieval import fusion, size
 from papermaster.retrieval_index import index_status, models_available, open_index
 
@@ -54,10 +53,9 @@ class PassageIndexTests(unittest.TestCase):
         with closing(open_index(self.library)) as db:
             self.assertEqual(db.execute("SELECT count(*) FROM passages WHERE passages MATCH 'Initial'").fetchone()[0], 0)
 
-    def test_analysis_and_import_snapshot_are_excluded(self):
+    def test_import_snapshot_is_excluded(self):
         self.library.add({"id": "01", "title": "Published"}, metadata={"note": "importonly"})
-        add_paper(self.library, {"id": "02", "title": "Study"}, ["Source"], [{"summary": "analysisOnly"}])
-        self.assertEqual(self.library.retrieve("importonly analysisonly")["results"], [])
+        self.assertEqual(self.library.retrieve("importonly")["results"], [])
         self.assertEqual(self.library.retrieve("Published")["results"][0]["source"], "bibliography")
 
     def test_original_file_order_and_missing_file(self):
@@ -80,6 +78,42 @@ class PassageIndexTests(unittest.TestCase):
         self.assertEqual(hit["evidence"], [])
         self.assertIn("source_error", hit)
 
+    def test_page_sources_match_across_reading_retrieval_and_sharing(self):
+        import pymupdf
+        path = self.root / "papers" / "example.pdf"
+        path.parent.mkdir()
+        with pymupdf.open() as pdf:
+            pdf.new_page().insert_text((72, 72), "Original text")
+            pdf.new_page()
+            pdf.new_page().insert_text((72, 72), "Uncorrected")
+            pdf.save(path)
+        pages = [
+            {"text": "Original text\n", "text_source": "file_order"},
+            {"text": "Scanned result", "text_source": "optical_character_recognition"},
+            {"text": "Corrected value", "text_source": "embedded_text+verified_correction"},
+        ]
+        self.library.add({"id": "0001", "title": "Study", "file_path": "papers/example.pdf"},
+                         pages, file_sha256=file_sha256(path))
+        bundle = self.root / "source.papermaster"
+        self.library.export_bundle(["0001"], bundle)
+        other = Library(self.root / "received")
+        self.assertEqual(other.import_bundle(bundle)["imported"], 1)
+        for target in (self.library, other):
+            self.assertFalse(target.search("Uncorrected")["results"])
+            for number, expected in enumerate(pages, 1):
+                page = target.read("0001", number)["pages"][0]
+                self.assertEqual(page["text"], expected["text"])
+                self.assertEqual(page["text_source"], expected["text_source"])
+                phrase = page["text"].strip()
+                hit = target.search(phrase, scope="fulltext", phrase=True)["results"][0]
+                self.assertEqual((hit["page"], hit["text_source"]), (number, page["text_source"]))
+                for required in ("", phrase):
+                    result = target.retrieve(phrase, papers=["0001"], require=required)["results"][0]
+                    excerpt = result["evidence"][0]
+                    self.assertEqual(excerpt["quote"], phrase)
+                    self.assertEqual(excerpt["text_source"], page["text_source"])
+                    self.assertEqual(excerpt["evidence_id"], page["evidence_id"])
+
     def test_budget_repeated_pages_and_empty_question(self):
         for number in range(10):
             self.library.add({"id": str(number), "title": f"Document {number}"},
@@ -97,6 +131,66 @@ class PassageIndexTests(unittest.TestCase):
 
     def test_reciprocal_rank_and_ties(self):
         self.assertEqual(fusion([[8, 3, 5], [5, 3, 8], [3]]), [3, 5, 8])
+
+    def test_two_details_on_one_page_retain_their_own_block_locations(self):
+        text = ("I. RESULTS\nSensor sampling frequency is 20 Hz.\n\n" + "Long discussion. " * 50
+                + "\n\nThe actuators reached a peak load of 8 N.")
+        self.library.add({"id": "01", "title": "Measurement"}, [text])
+        output = self.library.retrieve("What is the sampling frequency and what peak load was reached?",
+                                       papers=["01"], evidence=2)
+        hits = output["results"][0]["evidence"]
+        self.assertEqual(len(hits), 2)
+        for e, phrase in zip(hits, ["20 Hz", "8 N"]):
+            block = self.library.read("01", block=e["block_id"])
+            self.assertEqual(block["section_id"], e["section_id"])
+            self.assertIn(phrase, block["text"])
+            self.assertIn(phrase, e["quote"])
+            self.assertIn(e["quote"], " ".join(text.split()))
+
+    def test_structure_index_is_derived_and_tracks_only_active_records(self):
+        self.library.add({"id": "01", "title": "Study"}, ["A finding about the instrument."])
+        self.assertEqual(index_status(self.library, build=True)["structured"], 1)
+        with closing(open_index(self.library)) as db, db:
+            db.execute("DELETE FROM structures")
+        with patch("papermaster.retrieval_index.index_document", side_effect=self.fail):
+            hit = self.library.retrieve("instrument")["results"][0]["evidence"][0]
+        self.assertEqual(hit["block_id"], "01:page:1:block:0")
+        self.library.trash("01", "removed")
+        self.assertEqual(index_status(self.library, build=True)["structured"], 0)
+        with closing(open_index(self.library)) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM structures").fetchone()[0], 0)
+
+    def test_parser_upgrade_reuses_passages_and_only_parses_selected_papers(self):
+        for key in ("01", "02"):
+            self.library.add({"id": key, "title": "Experiment " + key}, ["A measurement of vibration."])
+        self.assertEqual(index_status(self.library, build=True)["structured"], 2)
+        with closing(open_index(self.library)) as db, db:
+            db.execute("PRAGMA user_version=0")
+            db.execute("UPDATE structures SET data='invalid'")
+        with patch("papermaster.retrieval_index.index_document", side_effect=self.fail):
+            self.library.retrieve("vibration", evidence=0)
+            self.assertEqual(index_status(self.library)["structured"], 0)
+            hit = self.library.retrieve("vibration", papers=["01"])["results"][0]["evidence"][0]
+            self.assertEqual(hit["block_id"], "01:page:1:block:0")
+            self.assertEqual(index_status(self.library)["structured"], 1)
+            self.assertEqual(index_status(self.library, build=True)["structured"], 2)
+
+    def test_exact_phrase_crosses_a_block_boundary(self):
+        text = "Preceding context. " * 40 + "acceleration\n\nlimit ±0.02 followed by explanation."
+        self.library.add({"id": "01", "title": "Measurement"}, [text])
+        result = self.library.retrieve("sensor", papers=["01"], require="acceleration limit ±0.02")
+        hit, = result["results"][0]["evidence"]
+        self.assertIn("acceleration limit ±0.02", hit["quote"])
+        self.assertIn(hit["quote"], " ".join(text.split()))
+
+    def test_typographic_matches_retain_original_characters(self):
+        raw = "Background. " * 120 + "We measure ﬂuctuations in the ampli-\nﬁer." + " Valid." * 80
+        self.library.add({"id": "01", "title": "Study"}, [raw])
+        hit = self.library.retrieve("fluctuations amplifier", papers=["01"])["results"][0]["evidence"][0]
+        self.assertIn("ﬂuctuations in the ampli- ﬁer", hit["quote"])
+        self.assertIn(hit["quote"], " ".join(raw.split()))
+        literal = self.library.retrieve("test", papers=["01"], require="amplifier")
+        self.assertEqual(literal["results"][0]["matching_pages"], 0)
 
     def test_embedded_null_does_not_join_nonconsecutive_text(self):
         page = "The paired test gives 2 P1 i=0 \x007 i \x012−7 = 0.125. The improvement misses the threshold."

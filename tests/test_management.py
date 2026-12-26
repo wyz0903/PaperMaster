@@ -1,11 +1,9 @@
 """Verify destructive management operations against disposable libraries."""
-import json
 from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
 
-from tests.records import analysis
 
 from papermaster.library import Library
 
@@ -29,7 +27,6 @@ class ManagementTests(unittest.TestCase):
     def test_empty_trash_removes_managed_content_but_preserves_active_and_acquisition_files(self):
         old, source, managed = self.document("obsolete")
         current, _, current_file = self.document("current")
-        self.library.save_analysis(old, analysis(self.library, old, "Original analysis", "Agent"), 1)
         self.library.trash(old, "Removed")
         with self.assertRaises(ValueError):
             self.library.empty_trash()
@@ -42,7 +39,7 @@ class ManagementTests(unittest.TestCase):
         self.assertEqual(self.library.history(old), [])
         self.assertEqual(self.library.search("obsolete")["results"], [])
         with self.library.connect() as db:
-            for table in ("pages", "metadata_fts", "page_fts", "analysis_fts", "analyses"):
+            for table in ("pages", "metadata_fts", "page_fts"):
                 self.assertEqual(db.execute(f"SELECT count(*) FROM {table} WHERE document_id=?", (old,)).fetchone()[0], 0)
         self.assertGreater(int(self.document("next")[0]), int(current))
 
@@ -84,14 +81,13 @@ class ManagementTests(unittest.TestCase):
         first, _, _ = self.document("first")
         second, _, _ = self.document("second")
         third, _, _ = self.document("third")
-        self.library.save_analysis(first, analysis(self.library, first, "First version only", "Agent"), 1)
+        self.library.update(first, {"title": "First version"}, 1)
         before = self.library.read(first)
         with self.assertRaisesRegex(ValueError, "revision_conflict"):
             self.library.replace_document(first, second, 1)
         self.library.replace_document(first, second, 2)
         self.assertEqual(self.library.read(first), before)
-        self.assertEqual(self.library.get(first)["analyses"][0]["content"]["summary"], "First version only")
-        self.assertEqual(self.library.get(second)["analyses"], [])
+        self.assertEqual(self.library.get(first)["title"], "First version")
         self.library.replace_document(second, third, 1)
         self.assertEqual(self.library.get(first)["canonical_id"], third)
         self.library.trash(third, "Removed")

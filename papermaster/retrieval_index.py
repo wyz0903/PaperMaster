@@ -1,5 +1,5 @@
 """Derived passage index for active records and original physical pages."""
-from contextlib import closing
+from contextlib import closing, nullcontext
 from functools import lru_cache
 import json
 import os
@@ -15,6 +15,7 @@ MODELS = (Path(sys._MEIPASS) if getattr(sys, "frozen", False) else
           Path(__file__).resolve().parents[1] / ".build") / "retrieval-models"
 INDEX = "retrieval-v1.sqlite3"
 DIMENSIONS = 384
+STRUCTURE_VERSION = 2
 
 
 def models_available():
@@ -78,9 +79,15 @@ def catalog(library):
     with library.connect() as db:
         rows = db.execute("""SELECT id,title,authors,year,doi,venue,abstract,file_path,file_sha256,created_at
                              FROM documents WHERE status='active' ORDER BY id""").fetchall()
+        sources = {}
+        for key, number, method in db.execute("SELECT document_id,number,text_source FROM pages WHERE text_source!='file_order'"):
+            sources.setdefault(key, {})[number] = method
     records = {}
     for row in rows:
         stamp = list(row)
+        page_sources = sources.get(row["id"], {})
+        if page_sources:
+            stamp.append(sorted(page_sources.items()))
         if not available:
             stamp.append("whitespace")
         if row["file_path"]:
@@ -89,15 +96,12 @@ def catalog(library):
                 stamp.extend([stat.st_size, stat.st_mtime_ns])
             except FileNotFoundError:
                 stamp.append("missing")
-        records[row["id"]] = dict(row) | {"stamp": json.dumps(stamp, ensure_ascii=False)}
+        records[row["id"]] = dict(row) | {"stamp": json.dumps(stamp, ensure_ascii=False), "sources": page_sources}
     return records
 
 
 def source_pages(library, record):
-    if record["file_path"]:
-        library._document_fingerprint(record)
-        with open_pdf(library.root / record["file_path"]) as pdf:
-            return [(page.number + 1, page.get_text(sort=False)) for page in pdf]
+    library._document_fingerprint(record)
     with library.connect() as db:
         return db.execute("SELECT number,text FROM pages WHERE document_id=? ORDER BY number",
                           (record["id"],)).fetchall()
@@ -121,9 +125,33 @@ def index_document(db, library, record, processor):
                (record["id"], record["stamp"], first, last, len(pages), json.dumps(low), opening, issue))
 
 
+def index_structure(db, library, record):
+    """Store only offsets into the original pages. Reuse the existing passage vectors."""
+    from .structure import blocks, headings, source_abstract
+    key = record["id"]
+    with library.connect() as catalog_db:
+        rows = catalog_db.execute("SELECT number,text,text_source FROM pages WHERE document_id=? ORDER BY number",
+                                  (key,)).fetchall()
+    spans = {}
+    path = record["file_path"]
+    with open_pdf(library.root / path) if path else nullcontext() as pdf:
+        sections = headings(key, rows, pdf.get_toc() if pdf else [])
+        abstract = source_abstract(key, rows)
+        for row in rows:
+            page = row["number"]
+            parts = blocks(key, row, pdf[page-1] if pdf else None, sections, abstract)
+            spans[page] = [(p["start"], p["end"], p["kind"]) for p in parts]
+    data = json.dumps([sections, spans], ensure_ascii=False, separators=(",", ":"))
+    # Another reader may have parsed this paper or replaced its index during extraction.
+    with db:
+        db.execute("""INSERT OR IGNORE INTO structures
+                    SELECT id,? FROM papers WHERE id=? AND stamp=?""", (data, key, record["stamp"]))
+
+
 def snapshot(db, records):
     indexed = {row["id"]: row for row in db.execute("""
-        SELECT id,stamp,first,last,pages,low,opening,issue,vectors IS NOT NULL AS ready FROM papers""")}
+        SELECT id,stamp,first,last,pages,low,opening,issue,vectors IS NOT NULL AS ready,
+               structures.id IS NOT NULL AS structured FROM papers LEFT JOIN structures USING(id)""")}
     valid = {key: row for key, row in indexed.items()
              if key in records and records[key]["stamp"] == row["stamp"]}
     return valid, indexed.keys() - valid.keys()
@@ -139,7 +167,15 @@ def open_index(library):
             low TEXT, opening TEXT, issue TEXT, vectors BLOB);
         CREATE VIRTUAL TABLE IF NOT EXISTS passages USING fts5(
             text, page UNINDEXED, tokenize='porter unicode61');
+        CREATE TABLE IF NOT EXISTS structures(id TEXT PRIMARY KEY, data TEXT NOT NULL);
     """)
+    if db.execute("PRAGMA user_version").fetchone()[0] < STRUCTURE_VERSION:
+        # Source offsets depend on the parser. Passage text and vectors remain valid.
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("PRAGMA user_version").fetchone()[0] < STRUCTURE_VERSION:
+                db.execute("DELETE FROM structures")
+                db.execute(f"PRAGMA user_version={STRUCTURE_VERSION}")
     return db
 
 
@@ -153,12 +189,21 @@ def synchronize(db, library, *, build=False, progress=None, encode=None):
                       (SELECT first FROM papers WHERE id=?) AND (SELECT last FROM papers WHERE id=?)""",
                    (key, key))
         db.execute("DELETE FROM papers WHERE id=?", (key,))
+        db.execute("DELETE FROM structures WHERE id=?", (key,))
     pending = [record for key, record in records.items() if key not in valid]
     for number, record in enumerate(pending, 1):
         index_document(db, library, record, tokenizer("encoder") if available else None)
         if progress and number % 25 == 0:
             progress("pages", number, len(pending))
     db.commit()
+    if build:
+        missing = db.execute("""SELECT id FROM papers LEFT JOIN structures USING(id)
+                                WHERE structures.id IS NULL AND issue='' ORDER BY id""").fetchall()
+        for number, (key,) in enumerate(missing, 1):
+            if key in records:
+                index_structure(db, library, records[key])
+            if progress and (number % 25 == 0 or number == len(missing)):
+                progress("structure", number, len(missing))
     if not available:
         return
     jobs = db.execute("SELECT id,first,last,stamp FROM papers WHERE vectors IS NULL ORDER BY id").fetchall()
@@ -184,6 +229,7 @@ def index_status(library, *, build=False, progress=None, encode=None):
         records = catalog(library)
         valid, obsolete = snapshot(db, records)
         return {"models": models_available(), "active": len(records), "indexed": len(valid),
+                "structured": sum(row["structured"] for row in valid.values()),
                 "embedded": sum(row["ready"] for row in valid.values()), "obsolete": len(obsolete),
                 "pages": sum(row["pages"] for row in valid.values()),
                 "passages": sum(row["last"] - row["first"] + 1 for row in valid.values()),

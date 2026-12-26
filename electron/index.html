@@ -4,221 +4,176 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; frame-src 'none'; connect-src 'none'">
-  <title>PaperMaster 文献索引</title>
+  <title>PaperMaster 文献库</title>
   <link rel="stylesheet" href="styles.css">
   <script defer src="renderer.js"></script>
 </head>
 <body>
-  <div class="app">
-    <aside class="rail" aria-label="文献库">
-      <header class="brand">
-        <img class="brand-mark" src="../assets/icon.svg" alt="">
-        <div class="brand-text">
-          <h1>PaperMaster</h1>
-          <p>本地科研文献库</p>
-        </div>
-      </header>
-      <button id="import" class="button primary" type="button" title="选择 PDF 文件（Ctrl+O）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>导入 PDF</button>
-      <nav class="rail-actions" aria-label="文献视图">
-        <button data-view="all" class="button" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h4v18H3zM10 3h4v18h-4zM17 4l4 16"/></svg>全部文献<span id="active-count"></span></button>
-        <button data-view="recent" class="button" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9 9 0 0 0-8 5M3 3v6h6M12 7v5l3 2"/></svg>近 7 天入库</button>
-        <button data-view="pending" class="button" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4H5v16h14v-9M10 14l1-4L19 2l3 3-8 8z"/></svg>待分析<span id="pending-count"></span></button>
-      </nav>
-      <dl class="library-stats">
-        <div><dt>已分析文献</dt><dd id="analyzed-count">—</dd></div>
-        <div><dt>原文页</dt><dd id="page-count">—</dd></div>
-      </dl>
-      <div class="rail-actions">
-        <span class="rail-label">科研工具</span>
-        <button id="batch" class="button" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h16v18H4zM8 8h8M8 12h8M8 16h4"/></svg>批量分析<span id="batch-count"></span></button>
-        <button id="agent-skill" class="button" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2 7 7 2-7 2-2 7-2-7-7-2 7-2zM19 16v6m-3-3h6"/></svg>Agent 技能</button>
-        <button id="refresh" class="button" type="button" title="刷新数据库（F5）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 0 1 17-3M20 3v6h-6M21 13a9 9 0 0 1-17 3M4 21v-6h6"/></svg>刷新<span>F5</span></button>
-      </div>
-      <div class="rail-footer">
-        <div class="theme-row">
-          <span class="rail-label">外观主题</span>
-          <div id="theme-group" class="segmented" role="radiogroup" aria-label="外观主题">
-            <button class="seg-btn" type="button" data-theme="system" aria-pressed="true">系统</button>
-            <button class="seg-btn" type="button" data-theme="light" aria-pressed="false">浅色</button>
-            <button class="seg-btn" type="button" data-theme="dark" aria-pressed="false">深色</button>
-          </div>
-        </div>
-        <footer class="library-location">
-          <span class="rail-label">数据库位置</span>
-          <p id="library-path" title="文献库位置"></p>
-        </footer>
-      </div>
-    </aside>
+  <header class="appbar">
+    <div class="brand"><img src="../assets/icon.svg" alt="">PaperMaster</div>
+    <div class="search-field">
+      <button class="button quiet" id="scope-menu" popovertarget="scopes" title="选择检索范围"><span id="scope-name">综合检索</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+      <span class="divider"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.5 10a7.5 7.5 0 1 0-15 0 7.5 7.5 0 0 0 15 0Zm-2.1 5.4L21 21"/></svg>
+      <input id="query" type="search" placeholder="检索题名、作者、摘要或原文" aria-label="检索文献" autocomplete="off" spellcheck="false">
+      <kbd id="shortcut">Ctrl K</kbd>
+      <button id="clear-query" class="icon" aria-label="清除检索" title="清除检索" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
+      <button id="ask" class="button primary" hidden>检索</button>
+    </div>
+    <div class="app-actions">
+      <button id="update-badge" class="update-badge" hidden></button>
+      <button id="import" class="button primary" title="选择 PDF 文件（Ctrl+O）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg>导入 PDF</button>
+      <button class="icon" popovertarget="settings" title="应用菜单" aria-label="应用菜单"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+    </div>
+  </header>
 
+  <div class="workspace">
     <main class="catalog" aria-label="文献目录">
-      <header class="catalog-header">
-        <div class="search-field">
-          <svg class="search-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><circle cx="8.5" cy="8.5" r="5.5"></circle><path d="m12.5 12.5 4 4"></path></svg>
-          <input id="query" type="search" placeholder="检索题名、作者、摘要或原文" aria-label="检索文献">
-          <kbd>Ctrl K</kbd>
-          <button id="clear-query" class="clear-query" type="button" aria-label="清除检索" hidden>清除</button>
-        </div>
-        <div class="search-options">
-          <div class="scope" role="group" aria-label="检索范围">
-            <button type="button" data-scope="all" class="selected" aria-pressed="true">全部</button>
-            <button type="button" data-scope="metadata" aria-pressed="false">书目</button>
-            <button type="button" data-scope="fulltext" aria-pressed="false">原文</button>
-            <button type="button" data-scope="analysis" aria-pressed="false">分析</button>
-            <button type="button" data-scope="question" aria-pressed="false">科研问题</button>
-          </div>
-          <button id="ask" class="button primary" hidden>检索</button>
-          <button id="filter" type="button" class="button quiet" aria-expanded="false" aria-controls="filters"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h10m4 0h4M3 18h4m4 0h10M13 4h4v4h-4zM7 16h4v4H7z"/></svg>筛选<span></span></button>
-        </div>
-        <div class="catalog-filters" id="filters" hidden>
-          <select id="query-mode" aria-label="匹配方式">
-            <option value="literal">按词匹配</option>
-            <option value="phrase">连续短语</option>
-          </select>
-          <select id="search-field" aria-label="限定书目字段">
-            <option value="">不限字段</option>
-            <option value="title">题名</option>
-            <option value="authors">作者</option>
-            <option value="doi">DOI</option>
-            <option value="venue">出版载体</option>
-            <option value="abstract">摘要</option>
-          </select>
-          <label>入库时间
-            <select id="recent">
-              <option value="">不限</option>
-              <option value="1">近 24 小时</option>
-              <option value="7">近 7 天</option>
-              <option value="30">近 30 天</option>
-              <option value="90">近 90 天</option>
-            </select>
-          </label>
-          <label class="literal"><input id="without-analysis" type="checkbox">待分析</label>
-        </div>
-      </header>
-
       <div class="catalog-heading">
-        <div>
-          <h2 id="view-title">全部文献</h2>
-          <p id="view-description">按题名、作者、摘要与原文检索。</p>
-        </div>
-        <div class="catalog-heading-meta">
-          <button id="select-all" class="button quiet select-all" type="button" title="选择当前视图的全部文献" disabled>全选</button>
-          <span id="result-count">正在读取…</span>
-        </div>
-      </div>
-
-      <div id="selection-bar" class="selection-bar" hidden>
-        <span id="selection-count" class="selection-count"></span>
-        <div class="selection-actions">
-          <button id="clear-selection" class="button quiet" type="button">清除选择</button>
-          <button id="export-bib" class="button" type="button">导出引用</button>
-          <button id="batch-selection" class="button primary" type="button">创建分析任务</button>
+        <h1 id="view-title">全部文献</h1>
+        <span id="result-count" role="status">正在读取…</span>
+        <div class="catalog-actions">
+          <button class="button quiet" id="recent-view" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 6.8V12l3.6 2.1"/></svg>近 7 天入库</button>
+          <button class="button quiet" id="filter" popovertarget="filters"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h9m5 0h4M3 17h4m5 0h9M17 7a2.5 2.5 0 1 0-5 0 2.5 2.5 0 1 0 5 0ZM12 17a2.5 2.5 0 1 0-5 0 2.5 2.5 0 1 0 5 0Z"/></svg>筛选</button>
+          <span class="divider" id="filter-divider"></span>
+          <button class="button quiet" id="multi" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11.5v7A2.5 2.5 0 0 1 18 21H5.5A2.5 2.5 0 0 1 3 18.5V6A2.5 2.5 0 0 1 5.5 3.5h10M8 11.5l4 4L21 5"/></svg><span>多选</span></button>
         </div>
       </div>
-
+      <div id="applied-filters" hidden></div>
       <div class="table-container">
         <table aria-label="文献列表">
-          <colgroup><col class="select-column"><col class="id-column"><col><col class="year-column"></colgroup>
+          <colgroup><col class="select-column"><col class="id-column"><col><col class="venue-column"><col class="year-column"></colgroup>
           <thead><tr>
-            <th scope="col" class="select-column"><input id="select-visible" class="select-box" type="checkbox" aria-label="选择本页文献" title="选择本页文献"></th>
-            <th scope="col">编号</th><th scope="col">文献</th><th scope="col">年份</th>
+            <th class="select-column" scope="col"><input id="select-visible" type="checkbox" aria-label="选择本页文献" title="选择本页文献"></th>
+            <th scope="col">编号<span id="ascending" title="按编号升序"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-6 6 6-6 6 6"/></svg></span></th>
+            <th scope="col">题名与作者</th>
+            <th scope="col" class="venue-column">出版来源</th>
+            <th scope="col">年份</th>
           </tr></thead>
           <tbody id="documents"></tbody>
         </table>
         <div id="empty" class="empty" hidden>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l5 5v13H6zM14 3v6h5M9 13h7m-7 4h5"/></svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h4v18H3zM10 3h4v18h-4zM17 4l4 16"/></svg>
           <h3>没有匹配的文献</h3>
-          <p>调整检索词或检索范围后重试。</p>
-          <button id="first-import" class="button primary" type="button" hidden>选择 PDF</button>
-          <button id="clear-search" class="button" type="button">清除检索与筛选</button>
+          <p>换个关键词，或清除当前筛选条件。</p>
+          <button id="first-import" class="button primary" hidden>导入 PDF</button>
+          <button id="clear-search" class="button" hidden>查看全部文献</button>
         </div>
       </div>
-
-      <footer class="pagination">
-        <span id="page-label"></span>
+      <footer class="pagination" hidden>
+        <div id="selection-bar" hidden>
+          <strong id="selection-count" role="status"></strong>
+          <button id="select-all" class="button quiet" title="选择当前视图中的全部结果，包括其他页">全选结果<span id="select-total"></span></button>
+          <button id="clear-selection" class="button quiet">清空</button>
+          <button id="export-bib" class="button primary">导出引用</button>
+          <button id="share-selected" class="icon" aria-label="导出所选文献共享包" title="导出所选文献共享包"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/></svg></button>
+        </div>
         <div class="pagination-actions">
-          <button id="previous" class="button" type="button" disabled>上一页</button>
-          <button id="next" class="button" type="button" disabled>下一页</button>
+          <button id="previous" class="icon" aria-label="上一页" title="上一页" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+          <span id="page-label"></span>
+          <button id="next" class="icon" aria-label="下一页" title="下一页" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
         </div>
       </footer>
     </main>
 
-    <aside class="reader" aria-label="文献详情">
-      <div id="no-selection" class="reader-empty">
-        <h2>文献速览</h2>
-        <p>在目录中选择文献，即可查阅书目、分析和原文。</p>
-        <dl class="shortcuts">
-          <div><dt>检索文献</dt><dd><kbd>Ctrl K</kbd></dd></div>
-          <div><dt>切换文献</dt><dd><kbd>↑</kbd> <kbd>↓</kbd></dd></div>
-          <div><dt>导入 PDF</dt><dd><kbd>Ctrl O</kbd></dd></div>
-        </dl>
-      </div>
-
-      <div id="selected-record" hidden>
-        <header class="reader-header">
-          <div class="folio">文献 <span id="document-id"></span><button id="copy-bib" type="button" class="button quiet" title="复制 BibTeX 引用"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9h11v12H9zM5 15H3V3h12v2"/></svg>复制引用</button></div>
-          <h2 id="detail-title"></h2>
-          <p id="record-meta" class="record-meta"></p>
-          <p id="coverage" class="record-summary"></p>
-          <div class="reader-actions">
-            <button id="open-pdf" class="button primary" type="button">打开 PDF</button>
-            <button id="reveal" class="button" type="button">所在文件夹</button>
-            <button id="export" class="button quiet" type="button" title="导出 BibTeX 参考文献">导出引用</button>
-          </div>
-        </header>
-
+    <aside id="reader" aria-label="阅读文献" hidden>
+      <div id="reader-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="reader" aria-valuemin="360" aria-label="阅读区宽度" title="拖动或按左右方向键调整阅读区宽度，双击恢复默认宽度"></div>
+      <header class="reader-heading">
+        <button id="back" class="button quiet" title="返回目录（Esc）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>返回目录</button>
         <nav class="tabs" role="tablist" aria-label="文献内容">
-          <button class="tab selected" data-tab="information" role="tab" aria-selected="true" aria-controls="information" id="tab-information">书目</button>
-          <button class="tab" data-tab="knowledge" role="tab" aria-selected="false" aria-controls="knowledge" id="tab-knowledge">分析</button>
+          <button class="tab" data-tab="information" role="tab" aria-selected="true" aria-controls="information" id="tab-information">摘要</button>
           <button class="tab" data-tab="evidence" role="tab" aria-selected="false" aria-controls="evidence" id="tab-evidence">原文</button>
         </nav>
-
-        <div class="reader-content">
-          <section id="information" class="tab-panel" role="tabpanel" aria-labelledby="tab-information">
-            <dl id="bibliographic" class="bibliographic"></dl>
-            <section class="reading-section">
-              <h3>摘要</h3>
-              <p id="abstract" class="abstract"></p>
-            </section>
-            <details class="metadata-disclosure">
-              <summary>完整元数据</summary>
-              <pre id="metadata"></pre>
-            </details>
-          </section>
-          <section id="knowledge" class="tab-panel" role="tabpanel" aria-labelledby="tab-knowledge" hidden>
-            <div id="knowledge-content"></div>
-          </section>
-          <section id="evidence" class="tab-panel" role="tabpanel" aria-labelledby="tab-evidence" hidden>
-            <form id="page-nav" hidden>
-              <button type="button" id="page-prev" class="button" aria-label="上一页原文"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
-              <label>第 <input id="page-number" type="number" min="1" required aria-label="原文页码" title="输入页码后回车跳转"> / <span id="page-total"></span> 页</label>
-              <button type="button" id="page-next" class="button" aria-label="下一页原文"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
-            </form>
-            <div id="evidence-content"></div>
-          </section>
+        <button class="icon" popovertarget="document-actions" aria-label="更多文献操作" title="更多文献操作"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></button>
+        <button id="close-reader" class="icon" aria-label="关闭阅读区" title="关闭阅读区（Esc）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
+      </header>
+      <section id="information" class="tab-panel" role="tabpanel" aria-labelledby="tab-information" tabindex="0">
+        <h2 id="detail-title"></h2>
+        <p id="authors"></p>
+        <p id="publication"></p>
+        <div id="abstract-origin" hidden>
+          <span id="abstract-label"></span>
+          <button id="abstract-page" class="button quiet" hidden></button>
         </div>
-      </div>
+        <p id="abstract" class="prose"></p>
+        <button id="read-original" class="button" hidden>阅读原文</button>
+        <details id="details">
+          <summary>书目详情<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
+          <dl id="bibliographic"></dl>
+        </details>
+      </section>
+      <section id="evidence" class="tab-panel" role="tabpanel" aria-labelledby="tab-evidence" tabindex="0" hidden>
+        <h2 id="record-title"></h2>
+        <form id="page-nav" hidden>
+          <label>第 <input id="page-number" type="number" min="1" required aria-label="原文页码" title="输入页码后回车跳转"> / <span id="page-total"></span> 页</label>
+          <button type="button" id="page-prev" class="icon" aria-label="上一页原文" title="上一页原文"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+          <button type="button" id="page-next" class="icon" aria-label="下一页原文" title="下一页原文"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+        </form>
+        <p id="no-abstract" class="panel-note" hidden>未收录摘要，当前显示原文。</p>
+        <div id="evidence-content"></div>
+      </section>
+      <footer class="reader-actions">
+        <button id="open-pdf" class="button primary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3h7v7m0-7L10 14M10 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></svg>打开 PDF</button>
+        <button id="copy-bib" class="button quiet" title="复制 BibTeX 引用"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 9h8A2.5 2.5 0 0 1 21 11.5v7a2.5 2.5 0 0 1-2.5 2.5h-8A2.5 2.5 0 0 1 8 18.5v-7A2.5 2.5 0 0 1 10.5 9ZM16 5.5A2.5 2.5 0 0 0 13.5 3h-8A2.5 2.5 0 0 0 3 5.5v8A2.5 2.5 0 0 0 5.5 16"/></svg>复制引用</button>
+        <span>文献 <span id="document-id"></span></span>
+      </footer>
     </aside>
   </div>
 
-  <dialog id="batch-dialog" class="share-dialog" aria-labelledby="batch-title">
-    <header class="share-header">
-      <h2 id="batch-title">批量分析</h2>
-      <p class="share-description" id="batch-progress"></p>
-    </header>
-    <div class="share-body">
-      <div class="batch-actions">
-        <label>每批篇数 <input type="number" id="batch-limit" min="1" value="20" required></label>
-        <button id="batch-create" class="button" type="button">创建任务…</button>
-        <button id="batch-preview" class="button" type="button">打开批次…</button>
-      </div>
-      <p class="skill-note">默认优先选取未分析的新论文。勾选文献可重新分析，导入后更新同一作者的本地结果。将 plan.json 交给智能体，分析写入 results，可选的独立抽查写入 reviews。创建任务不会调用模型。</p>
-      <div id="batch-report" class="share-section" aria-live="polite"></div>
+  <div class="menu" id="scopes" popover>
+    <button data-scope="all">综合检索</button>
+    <button data-scope="metadata">书目检索</button>
+    <button data-scope="fulltext">原文检索</button>
+    <button data-scope="question">科研问题</button>
+  </div>
+  <div class="menu" id="settings" popover>
+    <button id="refresh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 0 1 15-4l3 3M21 3v6h-6M21 14a9 9 0 0 1-15 4l-3-3m0 6v-6h6"/></svg>刷新文献库<kbd>F5</kbd></button>
+    <button id="share-import"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11M7 9l5 5 5-5M4 13 2 15v4a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-4l-2-2"/></svg>导入共享包</button>
+    <button id="share-all"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/></svg>导出全库共享包</button>
+    <hr>
+    <button id="agent-skill"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 2 12l6 8M16 4l6 8-6 8M14 4l-4 16"/></svg>智能体技能</button>
+    <button id="library-info"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h4v18H3zM10 3h4v18h-4zM17 4l4 16"/></svg>文献库信息</button>
+    <button id="check-update"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>检查更新</button>
+    <hr>
+    <p>外观</p>
+    <div id="theme-group" role="group" aria-label="外观主题">
+      <button data-theme="system">跟随系统</button>
+      <button data-theme="light">浅色</button>
+      <button data-theme="dark">深色</button>
     </div>
-    <footer class="share-footer">
-      <span id="batch-message" class="share-message" role="status"></span>
-      <button id="batch-close" class="button" type="button">关闭</button>
-      <button id="batch-apply" class="button primary" type="button" disabled>导入结果</button>
-    </footer>
+  </div>
+  <div class="menu" id="document-actions" popover>
+    <button id="export"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>导出引用</button>
+    <button id="reveal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 10h18"/></svg>在文件夹中显示</button>
+  </div>
+  <div id="filters" popover>
+    <label>入库时间
+      <select id="recent">
+        <option value="">不限时间</option><option value="1">近 24 小时</option><option value="7">近 7 天</option>
+        <option value="30">近 30 天</option><option value="90">近 90 天</option>
+      </select>
+    </label>
+    <label>书目字段
+      <select id="search-field">
+        <option value="">不限字段</option><option value="title">题名</option><option value="authors">作者</option>
+        <option value="venue">出版来源</option><option value="doi">数字对象标识符（DOI）</option><option value="abstract">摘要</option>
+      </select>
+    </label>
+    <label>匹配方式
+      <select id="query-mode"><option value="literal">按词匹配</option><option value="phrase">连续短语</option></select>
+    </label>
+    <div><button id="reset-filters" class="button quiet">重置筛选</button><button id="apply-filters" class="button primary">应用</button></div>
+  </div>
+
+  <dialog id="library-dialog" class="share-dialog" aria-labelledby="library-title">
+    <header class="share-header"><h2 id="library-title">文献库信息</h2></header>
+    <div class="share-body">
+      <dl class="skill-paths">
+        <div><dt>文献库位置</dt><dd id="library-path"></dd></div>
+        <div><dt>在库文献</dt><dd id="active-count"></dd></div>
+        <div><dt>原文页数</dt><dd id="page-count"></dd></div>
+      </dl>
+    </div>
+    <form method="dialog" class="share-footer"><button class="button">关闭</button></form>
   </dialog>
 
   <dialog id="share-dialog" class="share-dialog" aria-labelledby="share-title" aria-describedby="share-description">
@@ -234,10 +189,10 @@
     </footer>
   </dialog>
 
-  <dialog id="skill-dialog" class="share-dialog skill-dialog" aria-labelledby="skill-title" aria-describedby="skill-description">
+  <dialog id="skill-dialog" class="share-dialog" aria-labelledby="skill-title" aria-describedby="skill-description">
     <header class="share-header">
-      <h2 id="skill-title">Agent 技能</h2>
-      <p id="skill-description" class="share-description">让 Codex、Claude Code 或 Antigravity 在文献调研、查找相关工作和核对引用时使用本机文献库。</p>
+      <h2 id="skill-title">智能体技能</h2>
+      <p id="skill-description" class="share-description">让 Codex、Claude Code、Antigravity 和 GitHub Copilot 在文献调研、查找相关工作和核对引用时使用本机文献库。</p>
     </header>
     <div class="share-body">
       <dl class="skill-paths">
@@ -254,7 +209,7 @@
     </footer>
   </dialog>
 
-  <dialog id="update-dialog" class="share-dialog update-dialog" aria-labelledby="update-title" aria-describedby="update-description">
+  <dialog id="update-dialog" class="share-dialog" aria-labelledby="update-title" aria-describedby="update-description">
     <header class="share-header">
       <h2 id="update-title">检查更新</h2>
       <p id="update-description" class="share-description"></p>
@@ -277,12 +232,9 @@
     </footer>
   </dialog>
 
-  <footer class="statusbar">
-    <span id="status" role="status" aria-live="polite">正在连接本地数据库…</span>
-    <div class="statusbar-right">
-      <button id="update-badge" class="update-badge" type="button" hidden></button>
-      <span class="status-hint">Ctrl K 检索　↑ ↓ 切换文献</span>
-    </div>
-  </footer>
+  <div id="notification" hidden>
+    <span id="status" role="status"></span>
+    <button class="icon" id="dismiss" aria-label="关闭提示"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
+  </div>
 </body>
 </html>

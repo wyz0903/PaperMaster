@@ -1,6 +1,6 @@
-# PaperMaster 1.1 command reference
+# PaperMaster 1.6.0 command reference
 
-Run `papermaster --version` and `papermaster library status` to identify the executable and database. PowerShell can use `& $env:PAPERMASTER_EXE`. Keep leading zeros in document identifiers. Use `--library DIRECTORY` before the command to override `PAPERMASTER_LIBRARY` or the default directory `%USERPROFILE%\PaperMasterLibrary`.
+Check `papermaster --version` and select the library with `--library DIRECTORY` before the command, `PAPERMASTER_LIBRARY` or the default directory `%USERPROFILE%\PaperMasterLibrary`. Back up schema 5 before opening it for writing. The desktop and `papermaster library status` upgrade it to schema 6. PowerShell can use `& $env:PAPERMASTER_EXE`. Keep leading zeros in document identifiers.
 
 ## Retrieval
 
@@ -9,63 +9,31 @@ Run `papermaster --version` and `papermaster library status` to identify the exe
 | Relevant papers | `retrieve "English research question" --evidence 0` |
 | Original evidence | `retrieve "question" --paper ID --require "exact text"` |
 | Surrounding pages | `read ID --first N --last M` |
+| Author abstract and section identifiers | `outline ID` |
+| Paragraphs and visual regions on a page | `outline ID --page N` |
+| Original section or paragraph | `read ID --section SECTION_ID`, `read ID --block BLOCK_ID` |
+| Original image of a table, figure or equation | `view ID --region REGION_ID` |
 | Known terms | `search "terms" --scope fulltext --phrase` |
-| Current catalog | `search --recent 7 --without-analysis --ids-only` |
+| Current catalog | `search --recent 7 --ids-only` |
 | Bibliographic fields | `show ID... --fields title,authors,year,doi,revision` |
-| Scientific explanation | `findings ID` |
-| Specific findings | `findings ID "English question"` |
 
-Use the original question with `retrieve`. Add `--problem`, `--mechanism` or `--constraints` for known aspects. Use `--keywords` for distinctive technical terms. Retain required tolerances. The local index ranks bibliographic fields and original passages. A query can return up to ten papers and three excerpts per paper within 16,000 response bytes. Use `--limit` and `--evidence` for smaller responses. Repeat `--paper` to restrict the search. Omit `--require` for conceptual matches.
+Use the original question with `retrieve`. Add `--problem`, `--mechanism` or `--constraints` for known aspects. Use `--keywords` for distinctive technical terms. Retain required tolerances. The local index ranks bibliographic fields and original passages. A query can return up to ten papers within 16,000 response bytes. The first two papers can include up to three excerpts each. Later papers receive one shorter preview each. Repeat `--paper` to retrieve up to three excerpts for each selected paper. Use `--evidence 0` for paper discovery alone. With `--paper`, use `--require` for a case-insensitive literal condition after whitespace normalization.
 
-Read up to 20 consecutive physical pages. Page numbering starts at one. The primary text follows file order. A `supplement` can contain optical character recognition or a verified correction. Inspect the file for layout, symbols and pages with little text. Use `show ID --fields file_path` to locate it.
+Open a hit with `read ID --block BLOCK_ID` using its `block_id`. The excerpt can include nearby text. Use `section_id` for the containing section and `region_id` for a matched image when present. For example, run `retrieve "What does Table I compare?" --paper ID`, then `view ID --region REGION_ID` with the returned identifier. When one requested detail is missing, search for that detail within the paper.
 
-Omit the search query to browse. Use `--status trashed` for the recycle bin. Search matches all terms or an ordered `--phrase`. Choose `--scope all|metadata|fulltext|analysis` or require a field with `--field title|authors|doi|venue|abstract`. The year is available as an output field. Search accepts `--recent DAYS`, `--without-analysis`, `--limit`, `--offset` and either `--fields NAMES` or `--ids-only`. Continue at `next_offset`. A search hit identifies its origin through `match_source`. Use `show ID... --analyses` for the complete structured records, including shared results.
+Read up to 20 consecutive physical pages. Page numbering starts at one. Reading, exact search, literal conditions and passage retrieval use the same stored page. The `text_source` field identifies embedded text in file order, optical character recognition or a verified correction. An `evidence_id` such as `0719:page:6` identifies a physical page. Inspect the file for layout, symbols and pages with little text. Use `show ID --fields file_path` to locate it.
 
-Read `findings ID` for the idea, ordered explanation, page references and gaps. An English question ranks up to three findings with their immediate premises. Use `findings ID --finding NAME` for original quotations, direct premises and dependent findings. Local results take precedence over shared ones. Check the original before citing a conclusion.
+Omit the search query to browse. Use `--status trashed` for the recycle bin. Search matches all terms or an ordered `--phrase`. Choose `--scope all|metadata|fulltext` or require a field with `--field title|authors|doi|venue|abstract`. The year is available as an output field. Search accepts `--recent DAYS`, `--limit`, `--offset` and either `--fields NAMES` or `--ids-only`. Continue at `next_offset`. A search hit identifies its origin through `match_source`.
 
-## Structured analysis batches
+## Inspect original evidence
 
-1. Use `batch plan --limit 20 --output FOLDER` for recent unanalysed papers. For selected papers use `batch plan --paper ID --output FOLDER` and repeat `--paper` as needed. Omit `--output` to preview. Choose an empty folder for a new plan. Resume existing tasks in their original folder.
-2. Read `plan.json`. Match `show ID --fields file_sha256` to the assigned `pdf_sha256`. Inspect the full argument, including figures and equations. Write one English result to `results/ID.json` per paper. Preserve leading zeros and the original language of quotations.
-3. Run `batch import FOLDER` to preview. Check `gaps`, `unreviewed`, `reviews` and `errors`. Complete `waiting` papers and revise individual results. When authorized, `batch import FOLDER --apply` saves the ready papers and skips completed tasks. Reanalysing a selected paper updates the same author's local result.
+Use the identifiers returned by `outline` for the same document. The full outline includes heading levels and locations. Its `abstract` is a passage from the first three stored pages or `null` when no bounded passage is located. The bibliographic abstract in `show` is independent.
 
-### Explain the contribution
-
-Start with the obstacle and the insight that changes how the problem can be approached. Select and combine the questions that matter for this paper.
-
-- How does a representative input reach the output? Trace the architecture, what each component consumes and produces, how the parts interact and why the design addresses the obstacle. Explain differences between learning and use when relevant.
-- Which assumption enables the decisive inference? What does the argument establish, and where would it fail?
-- How was the phenomenon observed? Which comparison distinguishes competing explanations? What remains confounded?
-- How does the synthesis reconcile or explain divergent studies? Which claims come from the cited studies?
-- How does a resource's construction shape the conclusions one can draw with it?
-
-Use the decisive test, observation, proof or counterexample to establish the scope of the explanation. Preserve measurements, conditions and uncertainties that change the conclusion. Attribute proposed rationales and independent inferences explicitly.
-
-### Write the result
-
-Use JavaScript Object Notation (JSON) with `author`, `extracted_on` (YYYY-MM-DD), `pdf_sha256`, `summary`, `explanation` and `coverage`. Add `support` when useful.
-
-| Field | Content |
-| --- | --- |
-| `summary` | The problem, obstacle and central insight in connected prose. |
-| `explanation` | A nonempty array of findings in reading order. Each step states a paper-specific `question` and answers it in the `claim`. Read the steps in sequence to check that the reasoning is complete. |
-| `support` | Additional findings that establish or qualify a step, such as a measurement, comparison or counterexample. |
-| `coverage` | List inspected physical page numbers in `inspected_pages` and unresolved questions as strings in `gaps`. |
-
-Every finding needs a `claim`, an `attribution` and an `evidence` array. Use `authors`, `author interpretation`, `cited study` (include `reference`) or `agent inference` for attribution. Add `conditions` when needed.
-
-To cite a premise from either array, give it a unique `name` and list that name in the dependent finding's `basis` array. Explain the connection in the claim. Names are optional for findings that stand alone.
-
-Each evidence entry contains a physical `page` and an exact `quote` from that page. Comparison collapses whitespace. Cite all pages needed for a connection. Add a `locator` such as `Figure 2` or `Equation 4` alongside a caption or accompanying text. Verify visual details in the file.
-
-## Independent review
-
-Review a sample when assessing the quality of an extraction. Use a fresh reader and a reviewer familiar with the original.
-
-1. Before opening the analysis, write `reviews/ID.json` with `pdf_sha256` and a `questions` array. Give each entry a `question`, an `expected` answer and original `evidence` entries. Ask what connects the decisive steps, why the idea works and what limits its use. The reviewer can cite pages the extractor missed.
-2. Give the reader only the output of `batch review FOLDER ID`. It uses the candidate result, or the stored analysis for a selected paper without a candidate. Have the reader reconstruct the reasoning from the explanation and consult supporting findings for evidence. Ask them to identify anything the material leaves open.
-3. Compare the answers with both the analysis and the paper. Add the returned `review_id` and the `reviewer` name to the review file. For each question record the reader's `answer`, a `verdict` and a `reason` identifying the relevant step or omission. Choose `supported` for a grounded answer, `partial` for incomplete reasoning, `missing` for absent information and `contradicted` for a conflict with the paper.
-4. Run `batch review FOLDER ID --report`. Correct flagged explanations and repeat the review after changes. Reviewed candidates require support for every sampled answer before import. Papers without a review file remain eligible as `unreviewed`. A saved `assessment` identifies the reviewer and sampled questions. Detailed answers and judgments stay in the task folder.
+- `read ID --section SECTION_ID` includes subsections up to the next heading at the same or a higher level. Follow `next_page` with `--first N` for sections longer than 20 pages.
+- `outline ID --page N` lists paragraph previews and visual regions. `read ID --block BLOCK_ID` returns exact text and the containing section. Character offsets start at zero and exclude the end position. A paragraph can have several bounding boxes across columns. A missing box means the original text could not be aligned with the file, as can happen on scanned pages.
+- `continued_from` and `continues_to` give the original spans of likely sentence continuations. Cite each physical page separately. The `regions` list links explicit references to matching figures, tables and equations.
+- `view ID --region REGION_ID` renders the source region and its caption when located. Open the file at `image`. Formula regions can include nearby block identifiers. Table `cells` are an automatic reading of the grid. Empty cells remain empty. Inferred `row_groups` identify centered row labels using one-based row numbers. Verify spans, units, signs and numbers visually. An empty grid still includes the original image.
+- `view ID --page N` renders the full page. Use `--clip LEFT TOP RIGHT BOTTOM` for a manual crop. Coordinates are unrotated page points from the upper left. The output image respects the page rotation. Supply `--output FILE.png` to create a new file or remove the temporary image after use.
 
 ## Manage records
 
@@ -79,18 +47,31 @@ Review a sample when assessing the quality of an extraction. Use a fresh reader 
 | Return papers to the catalog | `restore ID...` |
 | Export BibTeX references | `export ID... [--output FILE.bib]` |
 
-Import recognizes identical file content. Changed files receive a new identifier. For a version replacement, import the new file first. The retired record retains its own pages and findings. Use the old record's revision. On revision conflict, read the current record before editing.
+Import recognizes identical file content and preserves the existing catalog fields, including edits. Changed files receive a new identifier. For a version replacement, import the new file first. The retired record retains its own pages. Use the old record's revision.
 
-Bibliographic fields include `title`, `authors` (a list), `year`, `doi`, `venue`, `abstract` and `version_type` (published, accepted, preprint or unknown). Import also accepts `source_urls` and `metadata_evidence`. To edit the import snapshot, supply its complete `metadata` object with identity and file paths unchanged.
+### Verify and correct an import
+
+1. Check each returned identifier with `show ID --fields title,authors,year,venue,doi,abstract,revision`. Check reused records before proposing a change.
+2. Inspect the article heading with `read ID --first 1` or `view ID --page 1`. Follow a cover sheet to the next page. Verify the full byline in printed order, the journal or conference and its issue year. Distinguish the online publication date, issue date and preprint version date. Leave unresolved conflicts for review.
+3. For a verified correction, write only changed fields to a file, for example `{"year":2025,"venue":"Journal of Measurement"}`. Run `update ID --changes FILE.json --revision REV` with the revision from step 1. On a revision conflict, read the latest record and compare the changes before retrying.
+4. Repeat `show` to verify the new values and revision. Check `library history ID` for the edit. A catalog edit leaves the original file, extracted page text and import snapshot intact.
+
+New imports use the article heading, embedded publication information, issue headings and conference details for omitted fields. Inspect `metadata.metadata_evidence` for field sources and physical pages. A dated arXiv stamp identifies the preprint version when no publication venue is found. Labeled keyword lists are stored in `metadata.keywords` and searchable in the catalog. Supplied values take precedence.
+
+For a new PDF, omit `abstract` to let PaperMaster populate it from a labeled source span on the first three physical pages. The import snapshot records the source page and offsets under `metadata.abstract_source`. A supplied abstract takes precedence in the catalog. Check `outline ID` for the exact source text. Reading an existing paper or importing identical content preserves its catalog record.
+
+Bibliographic fields include `title`, `authors` (a list), `year`, `doi`, `venue`, `abstract` and `version_type` (published, accepted, preprint or unknown). Import also accepts `keywords` (a list), `source_urls` and `metadata_evidence`. Use publication links and physical page numbers for provenance. External import paths are discarded. To edit the import snapshot, supply its complete `metadata` object with the identifier and library-relative file location unchanged.
+
+Run `library index --rebuild` to include Chinese phrases split by spaces or a line break in previously indexed pages. Rebuilding the search indexes preserves the original page text and catalog fields.
 
 ## Exchange and recovery
 
-Use `share export ID... --output FILE.papermaster` to create a version 2 bundle with original files, bibliographic records, pages and findings. Inspect a received bundle with `share import FILE`. Use `--apply` for an import without resolutions. For conflicts, pass `--resolutions FILE.json` with a mapping from bundle keys to previewed `id`, `revision` and `resolution`. Choose `keep-local`, `keep-shared` or `keep-both`. For distinct files, retain the local paper or keep both versions.
+Use `share export ID... --output FILE.papermaster` to create a version 3 bundle with original files, bibliographic records and page text. Inspect a received bundle with `share import FILE`. Use `--apply` for an import without resolutions. For conflicts, pass `--resolutions FILE.json` with a mapping from bundle keys to previewed `id`, `revision` and `resolution`. For identical files, `keep-local` fills empty bibliographic fields and preserves existing values. For different files, `keep-local` skips the incoming document and `keep-both` creates a separate record. An omitted choice skips a duplicate.
 
 | Library task | Command |
 | --- | --- |
 | Inspect files, evidence and text indexes | `library doctor` |
-| Check semantic coverage | `library index --status` |
+| Check structure and semantic coverage | `library index --status` |
 | Index new or modified papers | `library index` |
 | Rebuild catalog and full-text indexes as well | `library index --rebuild` |
 | Inspect duplicate candidates and new record history | `library duplicates`, `library history ID` |

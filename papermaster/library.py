@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+import sys
 import tempfile
 import unicodedata
 
@@ -25,18 +26,10 @@ def file_sha256(path):
     return digest.hexdigest()
 
 
-def content_digest(content):
-    canonical = json.dumps(content, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-
-
-def check_source(content, source, fingerprint):
-    if source != fingerprint or (content.get("pdf_sha256") and content["pdf_sha256"] != fingerprint):
-        raise ValueError("Analysis source differs from the document PDF.")
-
-
 def open_pdf(data):
     import pymupdf
+    # Standard output carries the command result or desktop messages.
+    pymupdf.set_messages(stream=sys.stderr)
     try:
         return pymupdf.open(data) if isinstance(data, Path) else pymupdf.open(stream=data)
     except RuntimeError:
@@ -45,14 +38,36 @@ def open_pdf(data):
     raise ValueError("Cannot read PDF. Check the file or obtain another copy.")
 
 
-def extract_pdf(data):
+def extract_pdf(data, *, supplied=None):
+    import pymupdf
+    from .bibliography import cover_page, extract_fields, heading_lines
+
     with open_pdf(data) as pdf:
         if pdf.needs_pass:
             raise ValueError("Provide an unlocked PDF.")
         if not pdf.is_pdf or not pdf.page_count:
             raise ValueError("Choose a PDF with at least one page.")
         try:
-            return [page.get_text(sort=True) for page in pdf], (pdf.metadata.get("title") or "").strip()
+            pages, fields = [], {}
+            article_page = 0 if supplied is not None else None
+            for page in pdf:
+                if page.number != article_page:
+                    pages.append(page.get_text(sort=False))
+                    continue
+                text_page = page.get_textpage(flags=pymupdf.TEXTFLAGS_TEXT)
+                text = text_page.extractText()
+                pages.append(text)
+                if page.number + 1 < min(pdf.page_count, 3) and cover_page(text):
+                    article_page += 1
+                    continue
+                layout = text_page.extractDICT()
+                try:
+                    xml = pdf.get_xml_metadata()
+                except RuntimeError:
+                    xml = ""
+                fields = extract_fields(heading_lines(layout), layout["height"], text, pdf.metadata,
+                                        xml, page.number + 1, supplied)
+            return pages, fields
         except RuntimeError as error:
             raise ValueError("Cannot read PDF. Check the file or obtain another copy.") from error
 
@@ -63,7 +78,7 @@ def validate_fields(fields):
             raise ValueError(f"{name} must be a string.")
     if "title" in fields and not fields["title"].strip():
         raise ValueError("A document title is required.")
-    for name in ("authors", "source_urls"):
+    for name in ("authors", "source_urls", "keywords"):
         if name in fields and (not isinstance(fields[name], list) or any(not isinstance(x, str) for x in fields[name])):
             raise ValueError(f"{name} must be a list of strings.")
     year = fields.get("year")
@@ -86,12 +101,18 @@ def title_key(value):
 
 
 WORDS = re.compile(r"[\u3400-\u9fff]+|[a-z0-9]+")
+HAN_GAP = re.compile(r"(?<=[\u3400-\u9fff])(?:[^\S\n]*\n[^\S\n]*|[^\S\n]+)(?=[\u3400-\u9fff])")
+
+
+def literal_pattern(text):
+    parts = re.split(r"(?<=[\u3400-\u9fff])(?=[\u3400-\u9fff])", HAN_GAP.sub("", text))
+    return re.compile(r"\s*".join(map(re.escape, parts)), re.I)
 
 
 def tokens(value):
-    words = WORDS.findall(normalize(value))
     if value.isascii():
-        return " ".join(words)
+        return " ".join(WORDS.findall(value.lower()))
+    words = WORDS.findall(HAN_GAP.sub("", normalize(value)))
     parts = []
     for word in words:
         if not word.isascii() and len(word) > 1:
@@ -118,26 +139,20 @@ def metadata_text(record):
     metadata = record["metadata"]
     source = metadata.get("doi_source")
     related = metadata.get("doi") if isinstance(source, dict) and source.get("relation") == "related_version" else ""
-    return " ".join([record["title"], record["id"], *record["authors"], record["doi"],
-                     record["venue"], record["abstract"], related if isinstance(related, str) else ""])
-
-
-ANALYSIS_TEXT_FIELDS = {"summary", "explanation", "support", "question", "claim", "conditions", "evidence", "quote", "locator"}
-
-
-def analysis_text(value):
-    if isinstance(value, str):
-        return value
-    if isinstance(value, dict):
-        return " ".join(analysis_text(item) for key, item in value.items() if key in ANALYSIS_TEXT_FIELDS)
-    if isinstance(value, list):
-        return " ".join(analysis_text(item) for item in value)
-    return ""
+    values = [record["title"], record["id"], *record["authors"], record["doi"],
+              record["venue"], record["abstract"], related if isinstance(related, str) else ""]
+    keywords = metadata.get("keywords")
+    if isinstance(keywords, list):
+        values.extend(word for word in keywords if isinstance(word, str))
+    return " · ".join(value for value in values if value)
 
 
 def matching_snippet(text, terms):
     normalized = normalize(text)
     positions = [normalized.find(normalize(term)) for term in terms]
+    for term in terms:
+        if not term.isascii() and (match := literal_pattern(normalize(term)).search(normalized)):
+            positions.append(match.start())
     start = max(0, min((position for position in positions if position >= 0), default=0) - 120)
     return text[start:start + 650]
 
@@ -151,19 +166,68 @@ def strip_organization_fields(value):
     return value
 
 
+LOCAL_PATH = re.compile(
+    r"(?i)(?:\b[a-z]:[\\/]|\\\\[\w.-]+\\[\w.-]+|file://|"
+    r"(?:^|\s)(?:/home/|/Users/|/tmp/|[.]{1,2}[\\/]\w|"
+    r"[\w.-]+[\\/][^;；\n]*\.(?:pdf|json|jsonl|png|jpe?g|html|md|txt)\b))"
+)
+MANAGED_PDF = re.compile(r"papers[\\/][^\\/]+\.pdf", re.I)
+
+
+def without_local_paths(value, field=""):
+    """Keep library-relative document locations and remove external file references."""
+    if isinstance(value, dict):
+        result = {}
+        for key, item in value.items():
+            if key == "file_path" and isinstance(item, str) and MANAGED_PDF.fullmatch(item):
+                result[key] = item
+                continue
+            if field == "pages" and key.isdecimal() and isinstance(item, str):
+                result[key] = item
+                continue
+            if key == "file_state" and isinstance(item, dict) and any(LOCAL_PATH.search(name) for name in item):
+                item = list(item.values())
+            if (key in {"path", "paths", "recovered_from", "verification_image"}
+                    or key.endswith(("_path", "_paths")) or LOCAL_PATH.search(key)):
+                continue
+            cleaned = without_local_paths(item, key)
+            if cleaned is not None or item is None:
+                result[key] = cleaned
+        return result
+    if isinstance(value, list):
+        return [cleaned for item in value if (cleaned := without_local_paths(item, field)) is not None or item is None]
+    if isinstance(value, str) and field not in {"quote", "text", "abstract", "content", "author", "authors", "title", "venue"}:
+        if LOCAL_PATH.search(value):
+            return "; ".join(part.strip() for part in re.split("[;；]", value) if not LOCAL_PATH.search(part)) or None
+    return value
+
+
+def upgrade_library(db):
+    db.execute("BEGIN IMMEDIATE")
+    if db.execute("SELECT value FROM settings WHERE key='schema_version'").fetchone()[0] != "5":
+        return
+    db.execute("PRAGMA secure_delete=ON")
+    db.execute("DROP INDEX IF EXISTS documents_source")
+    db.execute("ALTER TABLE documents DROP COLUMN source_path")
+    for table, column in (("documents", "metadata"), ("changes", "detail")):
+        rows = db.execute(f"SELECT id,{column} FROM {table}").fetchall()
+        for identifier, raw in rows:
+            original = json.loads(raw)
+            cleaned = without_local_paths(original)
+            if cleaned != original:
+                db.execute(f"UPDATE {table} SET {column}=? WHERE id=?", (encode(cleaned), identifier))
+    db.execute("UPDATE settings SET value='6' WHERE key='schema_version'")
+
+
 RECORD_FIELDS = (
-    "id", "title", "authors", "year", "doi", "venue", "abstract", "metadata", "file_path", "source_path",
+    "id", "title", "authors", "year", "doi", "venue", "abstract", "metadata", "file_path",
     "file_sha256", "title_key", "version_type", "status", "canonical_id", "revision", "created_at", "updated_at",
-    "page_count", "analysis_count",
+    "page_count",
 )
 LIST_FIELDS = ("id", "title", "authors", "year", "venue", "doi", "version_type", "revision")
 SEARCH_COLUMNS = ("title", "authors", "doi", "venue", "abstract")
-MATCH_FIELDS = ("page", "analysis_id", "analysis_author", "score", "match_source", "snippet")
+MATCH_FIELDS = ("page", "text_source", "score", "match_source", "snippet")
 SEARCH_FIELDS = ("id", "title", "authors", "year", "venue", "revision", *MATCH_FIELDS)
-FINDINGS_FORMAT = "scientific-explanation-v2"
-FORMAT_MATCH = f"a.format='{FINDINGS_FORMAT}'"
-CURRENT_FINDINGS = f"""a.document_id=d.id AND d.file_sha256!=''
-    AND a.source_fingerprint=d.file_sha256 AND {FORMAT_MATCH}"""
 
 
 def select_fields(fields, defaults, ids_only=False, extra=()):
@@ -185,41 +249,39 @@ def select_fields(fields, defaults, ids_only=False, extra=()):
 
 
 def record_columns(fields):
-    counts = {"page_count": "(SELECT count(*) FROM pages WHERE document_id=d.id) AS page_count",
-              "analysis_count": f"(SELECT count(*) FROM analyses a WHERE {CURRENT_FINDINGS}) AS analysis_count"}
-    return ",".join(counts.get(name, f"d.{name}") for name in fields if name in RECORD_FIELDS)
+    return ",".join("(SELECT count(*) FROM pages WHERE document_id=d.id) AS page_count"
+                    if name == "page_count" else f"d.{name}" for name in fields if name in RECORD_FIELDS)
 
 
-def document_filter(status, recent, without_analysis):
+def document_filter(status, recent):
     condition, params = "d.status=?", [status]
     if recent is not None:
         if type(recent) is not int or recent < 1:
             raise ValueError("Recent imports require a positive number of days.")
         condition += " AND julianday(d.created_at) >= julianday(?) - ?"
         params.extend([now(), recent])
-    if without_analysis:
-        condition += f" AND NOT EXISTS (SELECT 1 FROM analyses a WHERE {CURRENT_FINDINGS})"
     return condition, params
+
+
+def library_root(root):
+    return Path(root or os.environ.get("PAPERMASTER_LIBRARY") or Path.home() / "PaperMasterLibrary").resolve()
 
 
 class Library:
     def __init__(self, root=None, *, read_only=False):
         self._session = None
-        self.root = Path(root or os.environ.get("PAPERMASTER_LIBRARY") or Path.home() / "PaperMasterLibrary").resolve()
+        self.root = library_root(root)
         self.database = self.root / "library.sqlite3"
         self.read_only = read_only
         if self.database.is_file() and self.database.stat().st_size:
             with self.connect() as db:
                 version = db.execute("SELECT value FROM settings WHERE key='schema_version'").fetchone()
-                if not version or version[0] != "4":
-                    raise ValueError("Open a PaperMaster library with schema 4 or choose a new directory with --library.")
-                has_format = "SELECT 1 FROM pragma_table_info('analyses') WHERE name='format'"
-                if not db.execute(has_format).fetchone():
+                if version and version[0] == "5":
                     if read_only:
-                        raise ValueError("Run library status once to initialize the analysis format column.")
-                    db.execute("BEGIN IMMEDIATE")
-                    if not db.execute(has_format).fetchone():
-                        db.execute("ALTER TABLE analyses ADD COLUMN format TEXT NOT NULL DEFAULT ''")
+                        raise ValueError("Open the library in PaperMaster to upgrade it to schema 6.")
+                    upgrade_library(db)
+                elif not version or version[0] != "6":
+                    raise ValueError("Choose a PaperMaster library with schema 6.")
             return
         if read_only:
             raise ValueError(f"Library database not found: {self.database}")
@@ -231,7 +293,7 @@ class Library:
                     year INTEGER, doi TEXT NOT NULL DEFAULT '', venue TEXT NOT NULL DEFAULT '',
                     abstract TEXT NOT NULL DEFAULT '',
                     metadata TEXT NOT NULL DEFAULT '{}',
-                    file_path TEXT NOT NULL DEFAULT '', source_path TEXT NOT NULL DEFAULT '',
+                    file_path TEXT NOT NULL DEFAULT '',
                     file_sha256 TEXT NOT NULL DEFAULT '',
                     title_key TEXT NOT NULL, version_type TEXT NOT NULL DEFAULT 'unknown',
                     status TEXT NOT NULL DEFAULT 'active', canonical_id TEXT REFERENCES documents(id),
@@ -241,17 +303,9 @@ class Library:
                     document_id TEXT REFERENCES documents(id), number INTEGER, text TEXT NOT NULL,
                     text_source TEXT NOT NULL, PRIMARY KEY(document_id,number)
                 );
+                CREATE INDEX IF NOT EXISTS page_sources ON pages(document_id) WHERE text_source!='file_order';
                 CREATE VIRTUAL TABLE IF NOT EXISTS metadata_fts USING fts5(document_id UNINDEXED, text);
                 CREATE VIRTUAL TABLE IF NOT EXISTS page_fts USING fts5(document_id UNINDEXED, number UNINDEXED, text);
-                CREATE VIRTUAL TABLE IF NOT EXISTS analysis_fts USING fts5(document_id UNINDEXED, analysis_id UNINDEXED, text);
-                CREATE TABLE IF NOT EXISTS analyses (
-                    id INTEGER PRIMARY KEY, document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
-                    author TEXT NOT NULL DEFAULT '', format TEXT NOT NULL DEFAULT '', content TEXT NOT NULL,
-                    source_fingerprint TEXT NOT NULL DEFAULT '',
-                    origin TEXT NOT NULL CHECK (origin IN ('local', 'shared')),
-                    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS analyses_document_author ON analyses(document_id, author);
                 CREATE TABLE IF NOT EXISTS changes (
                     id INTEGER PRIMARY KEY, document_id TEXT, action TEXT, detail TEXT, created_at TEXT
                 );
@@ -259,9 +313,8 @@ class Library:
                 CREATE INDEX IF NOT EXISTS documents_title_key ON documents(title_key);
                 CREATE INDEX IF NOT EXISTS documents_doi ON documents(doi);
                 CREATE INDEX IF NOT EXISTS documents_catalog ON documents(status, length(id), id);
-                CREATE INDEX IF NOT EXISTS documents_source ON documents(source_path) WHERE source_path!='';
                 CREATE INDEX IF NOT EXISTS documents_file_sha256 ON documents(file_sha256) WHERE file_sha256!='';
-                INSERT OR IGNORE INTO settings VALUES ('schema_version','4');
+                INSERT OR IGNORE INTO settings VALUES ('schema_version','6');
             """)
 
     @contextmanager
@@ -303,41 +356,19 @@ class Library:
             result["file_path"] = str(self.root / result["file_path"])
         return result
 
-    def _records(self, db, identifiers, fields, include_analysis=False):
+    def _records(self, db, identifiers, fields):
         if not identifiers:
             return {}
         columns = record_columns(fields)
         if len(identifiers) > 900:
             records = {}
             for start in range(0, len(identifiers), 900):
-                records.update(self._records(db, identifiers[start:start + 900], fields, include_analysis))
+                records.update(self._records(db, identifiers[start:start + 900], fields))
             return records
         placeholders = ",".join("?" for _ in identifiers)
         rows = db.execute(f"SELECT {columns} FROM documents d WHERE d.id IN ({placeholders})", identifiers)
         records = {row["id"]: self._record(row) for row in rows}
-        if include_analysis:
-            for record in records.values():
-                record["analyses"] = []
-            rows = db.execute(f"""SELECT document_id,id,author,content,source_fingerprint,origin,created_at,updated_at
-                FROM analyses a WHERE document_id IN ({placeholders}) AND {FORMAT_MATCH}
-                ORDER BY document_id,origin,updated_at DESC,id DESC""",
-                identifiers)
-            for row in rows:
-                analysis = dict(row)
-                record = records[analysis.pop("document_id")]
-                analysis["content"] = json.loads(analysis["content"])
-                record["analyses"].append(analysis)
         return records
-
-    def _insert_analysis(self, db, document_id, content, origin, source_fingerprint="", created_at=None, updated_at=None):
-        timestamp = created_at or now()
-        cursor = db.execute(
-            """INSERT INTO analyses(document_id,author,format,content,source_fingerprint,origin,created_at,updated_at)
-               VALUES (?,?,?,?,?,?,?,?)""",
-            (document_id, content["author"], content["format"], encode(content), source_fingerprint,
-             origin, timestamp, updated_at or timestamp),
-        )
-        return cursor.lastrowid
 
     def _document_fingerprint(self, row):
         if not row["file_path"]:
@@ -352,39 +383,31 @@ class Library:
     def _index(self, db, identifier, *, fresh=False):
         row = db.execute("SELECT * FROM documents WHERE id=?", (identifier,)).fetchone()
         record = self._record(row)
-        analyses = db.execute(f"SELECT id,content FROM analyses a WHERE document_id=? AND {FORMAT_MATCH}", (identifier,)).fetchall()
         if not fresh:
             db.execute("DELETE FROM metadata_fts WHERE document_id=?", (identifier,))
-            db.execute("DELETE FROM analysis_fts WHERE document_id=?", (identifier,))
         text = metadata_text(record)
         db.execute("INSERT INTO metadata_fts VALUES (?,?)", (identifier, tokens(text)))
-        for analysis in analyses:
-            analysis_content = analysis_text(json.loads(analysis["content"]))
-            if analysis_content:
-                db.execute("INSERT INTO analysis_fts VALUES (?,?,?)", (identifier, analysis["id"], tokens(analysis_content)))
-        return len(analyses)
 
     def _change(self, db, identifier, action, detail):
         db.execute("INSERT INTO changes(document_id,action,detail,created_at) VALUES (?,?,?,?)",
-                   (identifier, action, encode(detail), now()))
+                   (identifier, action, encode(without_local_paths(detail)), now()))
 
     def reindex(self):
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             db.execute("DELETE FROM metadata_fts")
             db.execute("DELETE FROM page_fts")
-            db.execute("DELETE FROM analysis_fts")
             rows = db.execute("SELECT id FROM documents ORDER BY length(id),id").fetchall()
-            pages = analyses = 0
+            pages = 0
             for row in rows:
                 try:
-                    analyses += self._index(db, row["id"], fresh=True)
+                    self._index(db, row["id"], fresh=True)
                     page_rows = db.execute("SELECT number,text FROM pages WHERE document_id=? ORDER BY number", (row["id"],))
                     pages += db.executemany("INSERT INTO page_fts VALUES (?,?,?)",
                         ((row["id"], number, tokens(text)) for number, text in page_rows)).rowcount
                 except (ValueError, TypeError, AttributeError, sqlite3.Error) as error:
                     raise ValueError(f"Reindex failed for document {row['id']}: {error}") from error
-        return {"documents": len(rows), "pages": pages, "analyses": analyses}
+        return {"documents": len(rows), "pages": pages}
 
     def reserve_identifier(self):
         with self.connect() as db:
@@ -394,38 +417,43 @@ class Library:
             db.execute("INSERT OR REPLACE INTO settings VALUES ('document_counter',?)", (str(number),))
         return f"{number:04d}"
 
-    def get_many(self, identifiers, include_analysis=False, fields=None):
+    def get_many(self, identifiers, fields=None):
         selected = select_fields(fields, RECORD_FIELDS)
         with self.connect() as db:
             db.execute("BEGIN")
-            records = self._records(db, list(dict.fromkeys(identifiers)), selected, include_analysis)
+            records = self._records(db, list(dict.fromkeys(identifiers)), selected)
         return {"results": [records[key] for key in identifiers if key in records],
                 "errors": [{"id": key, "error": "Unknown document"} for key in identifiers if key not in records]}
 
-    def get(self, identifier, include_analysis=True, fields=None):
-        batch = self.get_many([identifier], include_analysis, fields)
+    def get(self, identifier, fields=None, *, include_source_abstract=False):
+        batch = self.get_many([identifier], fields)
         if batch["errors"]:
             raise ValueError(f"Unknown document: {identifier}")
-        return batch["results"][0]
+        record = batch["results"][0]
+        if include_source_abstract:
+            from .structure import abstract_text, source_abstract
+            with self.connect() as db:
+                rows = db.execute("""SELECT number,text,text_source FROM pages
+                                   WHERE document_id=? AND number<=3 ORDER BY number""", (identifier,)).fetchall()
+            span = source_abstract(identifier, rows)
+            record["source_abstract"] = span and {
+                "page": span["page"], "text_source": span["text_source"], "text": abstract_text(span["text"])}
+        return record
 
     def stats(self):
         with self.connect() as db:
-            counts = db.execute(f"""SELECT
+            counts = db.execute("""SELECT
                 count(*) FILTER (WHERE status='active') AS active_documents,
                 count(*) FILTER (WHERE status='trashed') AS trashed_documents,
                 coalesce(sum((SELECT count(*) FROM pages WHERE document_id=d.id))
-                    FILTER (WHERE status='active'), 0) AS pages,
-                count(*) FILTER (WHERE status='active' AND EXISTS
-                    (SELECT 1 FROM analyses a WHERE {CURRENT_FINDINGS})) AS analyzed_documents,
-                coalesce(sum((SELECT count(*) FROM analyses a WHERE {CURRENT_FINDINGS}))
-                    FILTER (WHERE status='active'), 0) AS analyses
+                    FILTER (WHERE status='active'), 0) AS pages
                 FROM documents d""").fetchone()
             return {"library": str(self.root), **counts}
 
     def list(self, status="active", limit=100, offset=0, *, fields=None, ids_only=False,
-             recent=None, without_analysis=False):
+             recent=None):
         selected = select_fields(fields, LIST_FIELDS, ids_only)
-        condition, params = document_filter(status, recent, without_analysis)
+        condition, params = document_filter(status, recent)
         limit = max(1, min(int(limit), 2000))
         if offset < 0:
             raise ValueError("Offset must be nonnegative.")
@@ -443,28 +471,27 @@ class Library:
         return retrieve(self, query, **options)
 
     def search(self, query="", scope="all", limit=30, offset=0, *, fields=None, ids_only=False,
-               recent=None, without_analysis=False, phrase=False, field=None, status="active"):
+               recent=None, phrase=False, field=None, status="active"):
+        if scope not in {"all", "metadata", "fulltext"}:
+            raise ValueError("Scope must be all, metadata or fulltext.")
         if not query:
-            return self.list(status, limit, offset, fields=fields, ids_only=ids_only, recent=recent,
-                             without_analysis=without_analysis)
+            return self.list(status, limit, offset, fields=fields, ids_only=ids_only, recent=recent)
         selected = select_fields(fields, SEARCH_FIELDS, ids_only, MATCH_FIELDS + ("evidence_id",))
         if field is not None and field not in SEARCH_COLUMNS:
             raise ValueError("Search field must be title, authors, doi, venue, or abstract.")
-        condition, params = document_filter(status, recent, without_analysis)
+        condition, params = document_filter(status, recent)
         if offset < 0:
             raise ValueError("Offset must be nonnegative.")
-        if scope not in {"all", "metadata", "fulltext", "analysis"}:
-            raise ValueError("Scope must be all, metadata, fulltext, or analysis.")
         needle = tokens(query)
         if not needle:
             return {"query": query, "scope": scope, "total": 0, "results": [], "next_offset": None}
         with self.connect() as db:
             db.execute("BEGIN")
             expression = f'"{needle}"' if phrase else " AND ".join(f'"{word}"' for word in needle.split())
-            tables = {"metadata": "metadata_fts", "fulltext": "page_fts", "analysis": "analysis_fts"}
+            tables = {"metadata": "metadata_fts", "fulltext": "page_fts"}
             limit = max(1, min(int(limit), 2000 if ids_only else 200))
             sources, arguments = [], []
-            priority = {"metadata": 0, "fulltext": 1, "analysis": 1}
+            priority = {"metadata": 0, "fulltext": 1}
             eligible = ""
             if field:
                 eligible = f"""eligible AS MATERIALIZED (SELECT d.id FROM metadata_fts f
@@ -475,11 +502,9 @@ class Library:
                 if scope not in {"all", kind}:
                     continue
                 page = "CAST(f.number AS INTEGER)" if kind == "fulltext" else "NULL"
-                analysis = "f.analysis_id" if kind == "analysis" else "NULL"
-                current = f"JOIN analyses a ON a.id=f.analysis_id AND {CURRENT_FINDINGS}" if kind == "analysis" else ""
-                sources.append(f"""SELECT d.id, '{kind}' AS match_source, {page} AS page, {analysis} AS analysis_id,
+                sources.append(f"""SELECT d.id, '{kind}' AS match_source, {page} AS page,
                     bm25({table}) AS score, {priority[kind]} AS priority
-                    FROM {table} f JOIN documents d ON d.id=f.document_id {current} WHERE {table} MATCH ? AND {condition}""")
+                    FROM {table} f JOIN documents d ON d.id=f.document_id WHERE {table} MATCH ? AND {condition}""")
                 arguments.extend([expression, *params])
                 if kind == "metadata" and scope == "all":
                     eligible += f"bibliography AS MATERIALIZED ({sources[0]}),"
@@ -495,19 +520,16 @@ class Library:
                     values = json.loads(value) if field == "authors" else [value]
                     if phrase:
                         return any(f" {needle} " in f" {tokens(text)} " for text in values)
-                    return words.issubset(tokens(" ".join(values)).split())
+                    return words.issubset(tokens(" · ".join(values)).split())
 
                 db.create_function("field_matches", 1, field_matches)
-            analysis_fields = [name for name, key in (("author", "analysis_author"), ("content", "snippet")) if key in selected]
-            extra = "".join(f",a.{name}" for name in analysis_fields)
-            join = "LEFT JOIN analyses a ON a.id=hits.analysis_id" if analysis_fields else ""
             rows = db.execute(f"""WITH {eligible} matches AS MATERIALIZED ({" UNION ALL ".join(sources)}),
                 ranked AS (SELECT *,row_number() OVER (PARTITION BY id
-                    ORDER BY priority,score,analysis_id,page) AS rank FROM matches),
+                    ORDER BY priority,score,page) AS rank FROM matches),
                 best AS MATERIALIZED (SELECT * FROM ranked WHERE rank=1)
-                SELECT total, hits.*{extra} FROM (SELECT count(*) AS total FROM best)
+                SELECT total, hits.* FROM (SELECT count(*) AS total FROM best)
                 LEFT JOIN (SELECT * FROM best ORDER BY priority,score,id LIMIT ? OFFSET ?) hits ON 1
-                {join} ORDER BY hits.priority,hits.score,hits.id""", [*arguments, limit, offset]).fetchall()
+                ORDER BY hits.priority,hits.score,hits.id""", [*arguments, limit, offset]).fetchall()
             total = rows[0]["total"]
             hits = [row for row in rows if row["id"] is not None]
             identifiers = [row["id"] for row in hits]
@@ -528,16 +550,15 @@ class Library:
                     item[name] = hit[name]
             if "evidence_id" in fields and hit["page"] is not None:
                 item["evidence_id"] = f"{identifier}:page:{hit['page']}"
-            if kind == "analysis":
-                if "analysis_id" in fields:
-                    item["analysis_id"] = hit["analysis_id"]
-                if "analysis_author" in fields:
-                    item["analysis_author"] = hit["author"]
+            if kind == "fulltext" and ("snippet" in fields or "text_source" in fields):
+                columns = "text_source,text" if "snippet" in fields else "text_source"
+                page = db.execute(f"SELECT {columns} FROM pages WHERE document_id=? AND number=?",
+                                  (identifier, hit["page"])).fetchone()
+                if "text_source" in fields:
+                    item["text_source"] = page["text_source"]
             if "snippet" in fields:
-                if kind == "analysis":
-                    text = analysis_text(json.loads(hit["content"]))
-                elif kind == "fulltext":
-                    text = db.execute("SELECT text FROM pages WHERE document_id=? AND number=?", (identifier, hit["page"])).fetchone()[0]
+                if kind == "fulltext":
+                    text = page["text"]
                 else:
                     source = db.execute("SELECT id,title,authors,doi,venue,abstract,metadata FROM documents WHERE id=?",
                                         (identifier,)).fetchone()
@@ -546,28 +567,37 @@ class Library:
             results.append(item)
         return results
 
-    def read(self, identifier, first=1, last=None):
+    def outline(self, identifier, page=None):
+        from .structure import inspect_source
+        return inspect_source(self, identifier, page=page)
+
+    def view(self, identifier, *, page=None, region=None, clip=None, output=None):
+        from .structure import inspect_source
+        if region is not None and (page is not None or clip is not None):
+            raise ValueError("Choose a region or use a page with an optional clip.")
+        return inspect_source(self, identifier, view=True, page=page, region=region, clip=clip, output=output)
+
+    def read(self, identifier, first=None, last=None, *, section=None, block=None):
+        if block is not None and any(x is not None for x in (section, first, last)):
+            raise ValueError("Read one block or select a page range.")
+        if section is not None or block is not None:
+            from .structure import inspect_source
+            return inspect_source(self, identifier, section=section, block=block, first=first, last=last)
+        first = 1 if first is None else first
         last = first if last is None else last
         if first < 1 or last < first or last - first >= 20:
             raise ValueError("Read between 1 and 20 consecutive physical pages.")
         with self.connect() as db:
             db.execute("BEGIN")
-            document = self._records(db, [identifier], ("id", "title", "file_path", "page_count")).get(identifier)
+            document = self._records(db, [identifier], ("id", "title", "file_path", "file_sha256", "page_count")).get(identifier)
             if document is None:
                 raise ValueError(f"Unknown document: {identifier}")
             if last > document["page_count"]:
                 raise ValueError(f"Document has {document['page_count']} extracted pages.")
-            if document["file_path"]:
-                source = db.execute("SELECT id,file_path,file_sha256 FROM documents WHERE id=?", (identifier,)).fetchone()
-                self._document_fingerprint(source)
-                with open_pdf(self.root / source["file_path"]) as pdf:
-                    rows = [{"number": number, "text": pdf[number - 1].get_text(sort=False), "text_source": "file_order"}
-                            for number in range(first, last + 1)]
-                for page in db.execute("""SELECT number,text,text_source FROM pages WHERE document_id=?
-                        AND number BETWEEN ? AND ? AND text_source != 'embedded_text'""", (identifier, first, last)):
-                    rows[page["number"] - first]["supplement"] = dict(page)
-            else:
-                rows = db.execute("SELECT number,text,text_source FROM pages WHERE document_id=? AND number BETWEEN ? AND ? ORDER BY number", (identifier, first, last)).fetchall()
+            self._document_fingerprint(document)
+            rows = db.execute("""SELECT number,text,text_source FROM pages
+                               WHERE document_id=? AND number BETWEEN ? AND ? ORDER BY number""",
+                              (identifier, first, last)).fetchall()
         return {"id": identifier, "title": document["title"], "file_path": document["file_path"],
                 "pages": [dict(row) | {"evidence_id": f"{identifier}:page:{row['number']}", "low_text": len(row["text"].strip()) < 80} for row in rows]}
 
@@ -579,9 +609,11 @@ class Library:
             self._document_fingerprint(row)
             return {"id": row["id"], "created": False, "status": row["status"]}
 
-    def add(self, record, pages=(), analyses=(), metadata=None, file_sha256="", analysis_origin="local"):
+    def add(self, record, pages=(), *, metadata=None, file_sha256=""):
         record = strip_organization_fields(record)
-        snapshot = strip_organization_fields(metadata) if metadata is not None else record
+        snapshot = without_local_paths(strip_organization_fields(metadata) if metadata is not None else record)
+        if record.get("file_path") and not MANAGED_PDF.fullmatch(record["file_path"]):
+            raise ValueError("Use a library-relative file location under papers.")
         identifier = record.get("id") or self.reserve_identifier()
         title = str(record.get("title", "")).strip()
         if not title:
@@ -595,34 +627,33 @@ class Library:
                     return existing
             if db.execute("SELECT 1 FROM documents WHERE id=?", (identifier,)).fetchone():
                 return {"id": identifier, "created": False}
-            db.execute("INSERT INTO documents(id,title,authors,year,doi,venue,abstract,metadata,file_path,source_path,file_sha256,title_key,version_type,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            db.execute("INSERT INTO documents(id,title,authors,year,doi,venue,abstract,metadata,file_path,file_sha256,title_key,version_type,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                        (identifier, title, encode(record.get("authors", [])), record.get("year"), primary_doi(record),
                         record.get("venue", ""), record.get("abstract", ""), encode(snapshot),
-                        record.get("file_path", ""), record.get("source_path", ""), fingerprint, title_key(title),
+                        record.get("file_path", ""), fingerprint, title_key(title),
                         record.get("version_type", "unknown"), now(), now()))
             if identifier.isdigit():
                 counter = db.execute("SELECT value FROM settings WHERE key='document_counter'").fetchone()
                 number = max(int(identifier), int(counter[0]) if counter else 0)
                 db.execute("INSERT OR REPLACE INTO settings VALUES ('document_counter',?)", (str(number),))
+            default_source = "file_order" if record.get("file_path") else "stored_pages"
             for number, page in enumerate(pages, 1):
                 text = page if isinstance(page, str) else page["text"]
-                source = "embedded_text" if isinstance(page, str) else page.get("text_source", "embedded_text")
+                source = default_source if isinstance(page, str) else page.get("text_source", default_source)
                 db.execute("INSERT INTO pages VALUES (?,?,?,?)", (identifier, number, text, source))
                 db.execute("INSERT INTO page_fts VALUES (?,?,?)", (identifier, number, tokens(text)))
-            if analyses:
-                from .findings import check_analyses
-                check_analyses(self.root / record["file_path"], identifier, fingerprint, analyses)
-            for analysis in analyses:
-                self._insert_analysis(db, identifier, analysis, analysis_origin, fingerprint)
             self._index(db, identifier, fresh=True)
-            self._change(db, identifier, "import", {"source": record.get("source_path", "")})
+            self._change(db, identifier, "import", {})
         return {"id": identifier, "created": True}
 
     def import_pdf(self, path, metadata=None):
+        from .structure import abstract_text, source_abstract
+
         if metadata is not None and not isinstance(metadata, dict):
             raise ValueError("Import metadata must be a JSON object.")
         record = dict(metadata or {})
-        allowed = {"title", "authors", "year", "doi", "venue", "abstract", "version_type", "source_urls", "metadata_evidence"}
+        allowed = {"title", "authors", "year", "doi", "venue", "abstract", "version_type", "source_urls",
+                   "metadata_evidence", "keywords"}
         unsupported = set(record) - allowed
         if unsupported:
             raise ValueError(f"Unsupported import metadata fields: {', '.join(sorted(unsupported))}.")
@@ -635,26 +666,40 @@ class Library:
         with tempfile.TemporaryDirectory(dir=papers) as staging:
             staged = Path(staging) / "source.pdf"
             digest = hashlib.sha256()
-            with source.open("rb") as incoming, staged.open("xb") as outgoing:
-                for chunk in iter(lambda: incoming.read(1024 * 1024), b""):
-                    digest.update(chunk)
-                    outgoing.write(chunk)
-            if source.stat().st_size != staged.stat().st_size:
-                raise OSError("The imported file size differs from the source file.")
+            # Parse a small document from the same bytes used for duplicate detection.
+            if source.stat().st_size <= 16 * 1024 * 1024:
+                data = source.read_bytes()
+                digest.update(data)
+            else:
+                data = staged
+                with source.open("rb") as incoming, staged.open("xb") as outgoing:
+                    for chunk in iter(lambda: incoming.read(1024 * 1024), b""):
+                        digest.update(chunk)
+                        outgoing.write(chunk)
             fingerprint = digest.hexdigest()
             with self.connect() as db:
                 existing = self._existing_pdf(db, fingerprint)
                 if existing:
                     return existing
-                previous = db.execute("""SELECT id FROM documents WHERE source_path=? AND status='active'
-                    ORDER BY length(id) DESC,id DESC LIMIT 1""", (str(source),)).fetchone()
-            pages, title = extract_pdf(staged)
-            record.setdefault("title", title or source.stem)
+            pages, fields = extract_pdf(data, supplied=record)
+            if isinstance(data, bytes):
+                staged.write_bytes(data)
+            if source.stat().st_size != staged.stat().st_size:
+                raise OSError("The imported file size differs from the source file.")
+            record.update(fields)
+            record.setdefault("title", source.stem)
             identifier = self.reserve_identifier()
+            if "abstract" not in record:
+                rows = [{"number": i, "text": text, "text_source": "file_order"}
+                        for i, text in enumerate(pages[:3], 1)]
+                span = source_abstract(identifier, rows)
+                if span:
+                    record["abstract"] = abstract_text(span.pop("text"))
+                    record["abstract_source"] = {"kind": "pdf_abstract", **span}
             target = papers / f"{identifier}.pdf"
             if target.exists():
                 raise ValueError("The document identifier already has a managed file.")
-            record.update(id=identifier, sha256=fingerprint, file_path=str(target.relative_to(self.root)), source_path=str(source))
+            record.update(id=identifier, sha256=fingerprint, file_path=str(target.relative_to(self.root)))
             staged.rename(target)
             result = None
             try:
@@ -662,8 +707,6 @@ class Library:
             finally:
                 if not result or not result["created"]:
                     target.unlink(missing_ok=True)
-            if previous:
-                result["previous_id"] = previous["id"]
             return result
 
     def import_paths(self, paths, metadata=None, recursive=False):
@@ -718,76 +761,22 @@ class Library:
                 if not isinstance(metadata, dict) or strip_organization_fields(metadata) != metadata:
                     raise ValueError("Metadata must be an object without organization fields.")
                 previous = json.loads(row["metadata"])
-                if any(metadata.get(key) != previous.get(key) for key in ("id", "file_path", "source_path")):
-                    raise ValueError("Document identity and file paths are managed by the application.")
-                values["metadata"] = encode(metadata)
+                if any(metadata.get(key) != previous.get(key) for key in ("id", "file_path")):
+                    raise ValueError("The application manages the document identifier and library file location.")
+                values["metadata"] = encode(without_local_paths(metadata))
             if "doi" in values:
                 values["doi"] = doi_key(values["doi"])
             if "title" in values:
                 values["title_key"] = title_key(values["title"])
-            for key in ("authors",):
-                if key in values:
-                    values[key] = encode(values[key])
+            if "authors" in values:
+                values["authors"] = encode(values["authors"])
             assignments = ",".join(f"{key}=?" for key in values)
             cursor = db.execute(f"UPDATE documents SET {assignments},revision=revision+1,updated_at=? WHERE id=? AND revision=?", [*values.values(), now(), identifier, expected_revision])
             if cursor.rowcount != 1:
                 raise ValueError("revision_conflict: the record was modified by another connection")
             self._index(db, identifier)
             self._change(db, identifier, "update", {"before": {key: json.loads(row[key]) if key == "metadata" else row[key] for key in changes}, "after": changes})
-        return self.get(identifier, include_analysis=False)
-
-    def analysis_plan(self, limit=20, output=None, identifiers=()):
-        from .batches import analysis_plan
-        return analysis_plan(self, limit, output, identifiers)
-
-    def import_analyses(self, folder, apply=False, identifiers=None):
-        from .batches import import_analyses
-        return import_analyses(self, folder, apply, identifiers)
-
-    def save_analysis(self, identifier, analysis, expected_revision, *, preview=False, review=None):
-        with self.connect() as db:
-            db.execute("BEGIN" if preview else "BEGIN IMMEDIATE")
-            row = db.execute("SELECT * FROM documents WHERE id=?", (identifier,)).fetchone()
-            if not row or row["status"] != "active" or not row["file_path"]:
-                raise ValueError("Choose an active paper with a managed PDF.")
-            if row["revision"] != expected_revision:
-                raise ValueError(f"revision_conflict: current revision is {row['revision']}")
-            fingerprint = self._document_fingerprint(row)
-            from .findings import check_analyses
-            if isinstance(analysis, dict) and "assessment" in analysis:
-                analysis = {key: value for key, value in analysis.items() if key != "assessment"}
-            pages = check_analyses(self.root / row["file_path"], identifier, fingerprint, [analysis])
-            result = {"id": identifier, "revision": expected_revision}
-            if review is not None:
-                from .reviews import evaluate
-                result["review"] = evaluate(identifier, analysis, review, pages, report=True)
-                if result["review"]["status"] != "supported":
-                    return result
-                analysis = {**analysis, "assessment": {"reviewer": review["reviewer"],
-                                                       "questions": [q["question"] for q in review["questions"]]}}
-            if preview:
-                return result
-            existing = db.execute(
-                "SELECT id,content FROM analyses WHERE document_id=? AND author=? AND origin='local'",
-                (identifier, analysis["author"]),
-            ).fetchone()
-            if existing:
-                previous = json.loads(existing["content"])
-                analysis_id = existing["id"]
-                created = False
-                db.execute("UPDATE analyses SET content=?,format=?,source_fingerprint=?,updated_at=? WHERE id=?",
-                           (encode(analysis), analysis["format"], fingerprint, now(), analysis_id))
-            else:
-                previous = {}
-                analysis_id = self._insert_analysis(db, identifier, analysis, "local", fingerprint)
-                created = True
-            cursor = db.execute("UPDATE documents SET revision=revision+1,updated_at=? WHERE id=? AND revision=?",
-                                (now(), identifier, expected_revision))
-            if cursor.rowcount != 1:
-                raise ValueError("revision_conflict or unknown document")
-            self._index(db, identifier)
-            self._change(db, identifier, "analysis", {"author": analysis["author"], "analysis_id": analysis_id, "previous_analysis": previous})
-        return {**result, "revision": expected_revision + 1, "analysis_id": analysis_id, "created": created}
+        return self.get(identifier)
 
     def duplicates(self):
         with self.connect() as db:
@@ -913,7 +902,7 @@ class Library:
                             moved.append((path, target))
                 for identifier in identifiers:
                     db.execute("UPDATE documents SET canonical_id=NULL,revision=revision+1,updated_at=? WHERE canonical_id=?", (now(), identifier))
-                    for table in ("pages", "metadata_fts", "page_fts", "analysis_fts", "analyses", "changes"):
+                    for table in ("pages", "metadata_fts", "page_fts", "changes"):
                         db.execute(f"DELETE FROM {table} WHERE document_id=?", (identifier,))
                     db.execute("DELETE FROM documents WHERE id=?", (identifier,))
         except BaseException:
@@ -921,7 +910,7 @@ class Library:
                 target.rename(path)
             staging.rmdir()
             raise
-        for path, target in moved:
+        for _, target in moved:
             target.unlink()
         staging.rmdir()
         return {"deleted": len(identifiers), "document_ids": identifiers}

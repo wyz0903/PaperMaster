@@ -5,7 +5,6 @@ contextBridge.exposeInMainWorld('papermaster', {
   importDocuments: files => ipcRenderer.invoke('import', files?.map(file => webUtils.getPathForFile(file))),
   copyReference: identifier => ipcRenderer.invoke('export', [identifier], true),
   exportReferences: identifiers => ipcRenderer.invoke('export', identifiers),
-  analysisBatch: (action, limit, ids) => ipcRenderer.invoke('analysis-batch', action, limit, ids),
   exportShared: identifiers => ipcRenderer.invoke('share-export', identifiers),
   inspectShared: () => ipcRenderer.invoke('share-inspect'),
   importShared: resolutions => ipcRenderer.invoke('share-import', resolutions),

@@ -103,7 +103,7 @@ function parseChecksumFile(text, targetFileName) {
   return null;
 }
 
-function parseReleasePayload(payload, currentVersion, repo = DEFAULT_REPOSITORY) {
+function parseReleasePayload(payload, currentVersion, repo) {
   if (!payload || typeof payload !== 'object') {
     throw new Error('GitHub 返回的发布信息格式无效。');
   }
@@ -116,7 +116,6 @@ function parseReleasePayload(payload, currentVersion, repo = DEFAULT_REPOSITORY)
     : `https://github.com/${repo}/releases`;
   const { packageAsset, checksumAsset } = selectReleaseAssets(payload.assets);
   return {
-    repo,
     currentVersion,
     latestVersion,
     updateAvailable: isNewerVersion(currentVersion, latestVersion),
@@ -234,9 +233,6 @@ module.exports = {
   excerptNotes,
   isAllowedGitHubUrl,
   isNewerVersion,
-  normalizeVersion,
   parseChecksumFile,
-  parseReleasePayload,
-  parseVersion,
   selectReleaseAssets,
 };

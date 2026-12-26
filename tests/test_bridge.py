@@ -42,7 +42,7 @@ class BridgeIntegrationTests(unittest.TestCase):
         self.assertEqual(replies[1]["result"]["active_documents"], 1)
 
     def test_catalog_filters_and_selection_use_the_same_records(self):
-        filters = {"recent": 7, "without_analysis": True}
+        filters = {"recent": 7}
         replies = self.run_connection([
             {"id": 1, "operation": "search", "arguments": {**filters, "fields": ["title", "year"]}},
             {"id": 2, "operation": "search", "arguments": {**filters, "query": "energy", "fields": ["page"]}},
@@ -64,6 +64,20 @@ class BridgeIntegrationTests(unittest.TestCase):
         self.assertEqual(replies[1]["result"]["pages"][0]["text"], self.page_text)
         self.assertEqual(replies[2]["result"]["results"][0]["id"], "fixture")
         self.assertEqual(replies[3]["result"]["active_documents"], 1)
+
+    def test_reader_can_compare_a_legacy_abstract_without_changing_the_catalog(self):
+        body = "本文探讨了实际工作环境下的多种误差来源，并比较了两组实测数据。"
+        self.library.add({"id": "legacy", "title": "Study", "abstract": "Unrelated text."},
+                         ["Cover", f"摘　要：{body}\n关键词：误差"])
+        args = {"identifier": "legacy", "fields": ["abstract", "revision"]}
+        first, second, missing = self.run_connection([
+            {"id": 1, "operation": "get", "arguments": args | {"include_source_abstract": True}},
+            {"id": 2, "operation": "get", "arguments": args},
+            {"id": 3, "operation": "get", "arguments": {"identifier": "fixture", "include_source_abstract": True}},
+        ])
+        self.assertEqual(first["result"]["source_abstract"], {"page": 2, "text": body, "text_source": "stored_pages"})
+        self.assertEqual(second["result"], {"id": "legacy", "abstract": "Unrelated text.", "revision": 1})
+        self.assertIsNone(missing["result"]["source_abstract"])
 
     def test_malformed_requests_do_not_break_subsequent_requests(self):
         invalid = ["not valid JSON", [], None, 3, '"a JSON string"',

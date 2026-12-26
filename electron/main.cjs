@@ -66,13 +66,11 @@ let backend;
 let window;
 let busy = false;
 let sharedBundle = null;
-let analysisBatch = null;
 let latestUpdate = null;
 let startupUpdateTimer = null;
 
 function serializeUpdate(info) {
   return {
-    repo: info.repo,
     currentVersion: info.currentVersion,
     latestVersion: info.latestVersion,
     updateAvailable: info.updateAvailable,
@@ -82,7 +80,6 @@ function serializeUpdate(info) {
     hasPackage: Boolean(info.packageAsset),
     packageName: info.packageAsset?.name || '',
     packageSize: info.packageAsset?.size || 0,
-    hasChecksum: Boolean(info.checksumAsset),
   };
 }
 
@@ -103,8 +100,8 @@ function agentSkillInfo() {
     : path.join(root, '.venv', 'Scripts', 'papermaster.exe');
   const quote = value => "'" + value.replaceAll("'", "''") + "'";
   const instructions = [
-    '为当前客户端安装或更新 PaperMaster。已有安装时沿用原目录，每个客户端保留一份。',
-    '以下 PowerShell 命令用于 Codex。Claude Code 请将 .agents 改为 .claude，Antigravity 请沿用已配置的技能目录。',
+    '为当前客户端安装或更新 PaperMaster 技能。若多个客户端共用同一份技能，只需更新共享目录一次。',
+    '以下 PowerShell 命令使用 Codex 的技能目录。单独安装时，Claude Code 将 .agents 改为 .claude，GitHub Copilot 改为 .copilot，Antigravity 沿用已配置的技能目录。',
     "$skills = Join-Path $HOME '.agents\\skills'  # Codex",
     '',
     'New-Item -ItemType Directory -Force -Path $skills | Out-Null',
@@ -148,7 +145,6 @@ async function initialize() {
     busy = true;
     let imported = 0;
     const reused = [];
-    const versions = [];
     const errors = [];
     try {
       if (files && (!Array.isArray(files) || !files.length ||
@@ -163,10 +159,9 @@ async function initialize() {
           const result = await backend.request('import_pdf', { path: file });
           if (result.created) imported++;
           else reused.push({ id: result.id, status: result.status });
-          if (result.previous_id) versions.push({ id: result.id, previous: result.previous_id });
         } catch (error) { errors.push({ name: path.basename(file), error: error.message }); }
       }
-      return { imported, reused, versions, errors };
+      return { imported, reused, errors };
     } finally { busy = false; }
   });
   ipcMain.handle('export', async (event, identifiers, copy) => {
@@ -180,36 +175,6 @@ async function initialize() {
     if (target.canceled) return false;
     await fs.writeFile(target.filePath, text, 'utf8');
     return true;
-  });
-  ipcMain.handle('analysis-batch', async (event, action, limit, identifiers) => {
-    validateSender(event);
-    if (busy) throw new Error('已有操作正在进行。');
-    busy = true;
-    try {
-      if (action === 'apply') {
-        if (!analysisBatch) throw new Error('请先打开批次并预览结果。');
-        const approved = analysisBatch;
-        analysisBatch = null;
-        return await backend.request('import_analyses', { ...approved, apply: true });
-      }
-      if (!['create', 'preview'].includes(action)) throw new Error('请选择批次操作。');
-      const create = action === 'create';
-      if (create && identifiers && (!Array.isArray(identifiers) || identifiers.some(id => typeof id !== 'string'))) {
-        throw new Error('请选择文献。');
-      }
-      if (create && (!Number.isSafeInteger(limit) || limit < 1)) throw new Error('请填写每批篇数。');
-      const selected = await dialog.showOpenDialog(window, {
-        title: create ? '选择空文件夹保存分析任务' : '选择含有 plan.json 的批次文件夹',
-        properties: ['openDirectory', 'createDirectory'],
-      });
-      if (selected.canceled) return null;
-      analysisBatch = null;
-      const folder = selected.filePaths[0];
-      if (create) return await backend.request('analysis_plan', { limit, output: folder, identifiers });
-      const report = await backend.request('import_analyses', { folder });
-      if (report.ready.length) analysisBatch = { folder, identifiers: report.ready };
-      return { ...report, folder };
-    } finally { busy = false; }
   });
   ipcMain.handle('share-export', async (event, identifiers) => {
     validateSender(event);
@@ -270,13 +235,13 @@ async function initialize() {
   });
   ipcMain.handle('reveal', async (event, identifier) => {
     validateSender(event);
-    const record = await backend.request('get', { identifier, include_analysis: false });
+    const record = await backend.request('get', { identifier });
     if (!record.file_path) throw new Error('这篇文献没有可显示的 PDF 文件。');
     shell.showItemInFolder(record.file_path);
   });
   ipcMain.handle('open-document', async (event, identifier) => {
     validateSender(event);
-    const record = await backend.request('get', { identifier, include_analysis: false });
+    const record = await backend.request('get', { identifier });
     if (!record.file_path) throw new Error('这篇文献没有可打开的 PDF 文件。');
     const error = await shell.openPath(record.file_path);
     if (error) throw new Error(`无法打开 PDF：${error}`);
@@ -316,7 +281,7 @@ async function initialize() {
         },
       });
       shell.showItemInFolder(result.filePath);
-      return { filePath: result.filePath, fileName: result.fileName, verified: result.verified };
+      return { fileName: result.fileName };
     } finally {
       busy = false;
     }
@@ -342,7 +307,7 @@ async function initialize() {
   nativeTheme.on('updated', broadcastTheme);
   const initialTheme = resolveTheme(themePref);
 
-  window = new BrowserWindow({ title: 'PaperMaster 文献索引', width: 1480, height: 920, minWidth: 960, minHeight: 620,
+  window = new BrowserWindow({ title: 'PaperMaster 文献库', width: 1480, height: 920, minWidth: 960, minHeight: 620, autoHideMenuBar: true,
     icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
     backgroundColor: initialTheme === 'dark' ? '#141923' : '#ffffff', show: true,
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
@@ -384,7 +349,7 @@ async function initialize() {
       { role: 'toggleDevTools', label: '开发者工具' },
     ] },
     { label: '帮助', submenu: [
-      { label: 'Agent 技能…', click: () => window.webContents.send('shortcut', 'agent-skill') },
+      { label: '智能体技能…', click: () => window.webContents.send('shortcut', 'agent-skill') },
       { type: 'separator' },
       { label: '检查更新…', click: () => window.webContents.send('shortcut', 'check-update') },
     ] },
