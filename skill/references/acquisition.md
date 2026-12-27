@@ -10,7 +10,7 @@ Compare candidates with `papermaster search "10.…" --field doi --phrase --fiel
 
 ## Confirm one list in chat
 
-Use the Windows browser extension and native host bundled with PaperMaster 1.7.0. Honor requests for links only or no library changes. Select the papers first. From the installed skill directory, run `python scripts/download_papers.py submit selected.json` once. Use `submit -` to read standard input. The input is a JSON array of selected `find_papers.py` records, digital object identifiers or objects such as these.
+Use the Windows browser extension and native host bundled with PaperMaster 1.7.1. Honor requests for links only or no library changes. Select the papers first. From the installed skill directory, run `python scripts/download_papers.py submit selected.json` once. Use `submit -` to read standard input. The input is a JSON array of selected `find_papers.py` records, digital object identifiers or objects such as these.
 
 ```json
 [

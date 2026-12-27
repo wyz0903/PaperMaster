@@ -4,14 +4,16 @@ function publisherHome(url) {
 
 let loginTab;
 let userActive = false;
-chrome.windows.onFocusChanged.addListener(id => {
-  if (id !== chrome.windows.WINDOW_ID_NONE) userActive = true;
-});
+async function checkFocus(id) {
+  if (id === chrome.windows.WINDOW_ID_NONE) return;
+  // Edge can report focus for a sign-in window that is still minimized.
+  const window = await chrome.windows.get(id).catch(() => null);
+  if (window?.state !== 'minimized' || window.focused) userActive = true;
+}
+chrome.windows.onFocusChanged.addListener(checkFocus);
 
 async function minimizedTab() {
-  const window = await chrome.windows.create({ focused: false, state: 'minimized', url: 'about:blank' });
-  if (!window.focused && window.state !== 'minimized')
-    await chrome.windows.update(window.id, { state: 'minimized' });
+  const window = await chrome.windows.create({ state: 'minimized', url: 'about:blank' });
   return window.tabs[0];
 }
 

@@ -1,16 +1,16 @@
-# PaperMaster 1.7.0
+# PaperMaster 1.7.1
 
 PaperMaster is a personal scientific knowledge base for research agents. One local Windows library serves multiple research projects. The Simplified Chinese desktop and the command line use the same catalog and physical page text for reading and retrieval.
 
 ## Install
 
-Run [PaperMaster-1.7.0-win-x64-setup.exe](https://github.com/wyz0903/PaperMaster/releases/download/v1.7.0/PaperMaster-1.7.0-win-x64-setup.exe) on 64-bit Windows. The default installation directory is `%LOCALAPPDATA%\Programs\PaperMaster`. The installer includes the desktop, command line, offline retrieval and page layout models and the [portable agent skill](https://github.com/wyz0903/PaperMaster/releases/download/v1.7.0/papermaster.skill). A new installation creates a personal library under `%USERPROFILE%\PaperMasterLibrary`.
+Run [PaperMaster-1.7.1-win-x64-setup.exe](https://github.com/wyz0903/PaperMaster/releases/download/v1.7.1/PaperMaster-1.7.1-win-x64-setup.exe) on 64-bit Windows. The default installation directory is `%LOCALAPPDATA%\Programs\PaperMaster`. The installer includes the desktop, command line, offline retrieval and page layout models and the [portable agent skill](https://github.com/wyz0903/PaperMaster/releases/download/v1.7.1/papermaster.skill). A new installation creates a personal library under `%USERPROFILE%\PaperMasterLibrary`.
 
 Before upgrading, use the installed version to run `papermaster library backup --output DIRECTORY` to a separate empty directory.
 
-**Upgrading from PaperMaster 1.0.0** requires a separate library. Version 1.7.0 cannot open a schema 4 library. Keep the original directory, set `PAPERMASTER_LIBRARY` to a new empty directory before launching the application and import the papers you want to keep. Importing the files creates new identifiers and leaves earlier catalog edits and history in the original library.
+**Upgrading from PaperMaster 1.0.0** requires a separate library. Version 1.7.1 cannot open a schema 4 library. Keep the original directory, set `PAPERMASTER_LIBRARY` to a new empty directory before launching the application and import the papers you want to keep. Importing the files creates new identifiers and leaves earlier catalog edits and history in the original library.
 
-PaperMaster 1.7.0 uses database schema 6 and share bundle version 3. The first writable open upgrades schema 5 in one transaction and removes external import paths. Applications that require schema 5 cannot open the upgraded database. Run `papermaster library index` after a large import to complete semantic indexing.
+PaperMaster 1.7.1 uses database schema 6 and share bundle version 3. The first writable open upgrades schema 5 in one transaction and removes external import paths. Applications that require schema 5 cannot open the upgraded database. Run `papermaster library index` after a large import to complete semantic indexing.
 
 Open the desktop Help menu for the skill package and installation instructions. The command-line executable is `<InstallDir>\resources\papermaster-agent\papermaster-agent.exe`. PowerShell can invoke it through `& $env:PAPERMASTER_EXE`. The [command reference](docs/agent-usage.md) uses `papermaster` for the same executable.
 

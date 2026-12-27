@@ -3,7 +3,7 @@ name: papermaster
 description: Use only for academic tasks that require scholarly papers or management of a research literature library. Find, read, download or import academic papers, review related studies, check research novelty and verify scholarly citations. 仅用于学术文献任务，包括论文检索、论文下载、论文精读、文献综述、学术引用核对和学术文献库管理。
 ---
 
-# PaperMaster 1.7.0
+# PaperMaster 1.7.1
 
 First check whether the user's goal requires academic literature. Skip PaperMaster and paper searches for unrelated tasks, including software development, troubleshooting, releases, general web searches and ordinary file downloads. Mentions of research, references, a library or the PaperMaster project alone do not trigger a search. In mixed requests, use this skill only for the academic literature portion.
 

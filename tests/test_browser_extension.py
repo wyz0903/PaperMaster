@@ -214,10 +214,13 @@ class ExtensionTests(unittest.TestCase):
               chrome.windows.get = async () => ({...window, ...change});
               await finishDownloads(true);
             }
+            chrome.windows.get = async () => ({...window, focused: true, state: 'normal'});
+            await checkFocus(window.id);
             chrome.windows.get = async () => window;
-            userActive = true;
             await finishDownloads(true);
             userActive = false;
+            await checkFocus(window.id);
+            await checkFocus(chrome.windows.WINDOW_ID_NONE);
             const search = chrome.downloads.search;
             chrome.downloads.search = async () => [{state: 'in_progress'}];
             await finishDownloads(true);
