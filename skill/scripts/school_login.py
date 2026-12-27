@@ -1,4 +1,4 @@
-"""Institutional sign-in for IEEE Xplore using Windows Credential Manager."""
+"""Institutional sign-in and optional Windows Credential Manager integration."""
 import argparse
 import getpass
 import re
@@ -7,6 +7,7 @@ from urllib.parse import parse_qs, urlsplit
 
 
 INSTITUTION = "Zhejiang University of Technology"
+ENTITY = "https://idp.zjut.edu.cn/idp/shibboleth"
 TARGET = "PaperMaster/IEEE Xplore/oauth.zjut.edu.cn"
 
 
@@ -14,15 +15,19 @@ def supported(institution):
     return institution.strip().casefold() in (INSTITUTION.casefold(), "浙江工业大学")
 
 
-def save_account():
+def identity_provider(settings):
+    if supported(settings.get("institution", "")):
+        return ENTITY
+    value = settings.get("entityId", "")
+    if re.fullmatch(r"https://[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?:/[A-Za-z0-9_./~-]*)?", value):
+        return value
+
+
+def store_account(username, password):
     import win32cred
 
-    if not sys.stdin.isatty():
-        sys.exit("Run account setup from an interactive terminal.")
-    username = getpass.getpass("University account: ").strip()
-    password = getpass.getpass("University password: ")
     if not username or not password:
-        sys.exit("Account setup cancelled.")
+        return False
     win32cred.CredWrite({
         "Type": win32cred.CRED_TYPE_GENERIC,
         "TargetName": TARGET,
@@ -30,6 +35,33 @@ def save_account():
         "UserName": username,
         "CredentialBlob": password,
     }, 0)
+    return True
+
+
+def prompt_account():
+    """Collect credentials in the Windows dialog without passing them to the desktop."""
+    import pywintypes
+    import win32cred
+
+    try:
+        username, password, _ = win32cred.CredUIPromptForCredentials(
+            TargetName="oauth.zjut.edu.cn", AuthError=0,
+            Flags=win32cred.CREDUI_FLAGS_GENERIC_CREDENTIALS | win32cred.CREDUI_FLAGS_ALWAYS_SHOW_UI
+                  | win32cred.CREDUI_FLAGS_DO_NOT_PERSIST,
+            UiInfo={"CaptionText": "PaperMaster", "MessageText":
+                    "Save your Zhejiang University of Technology account in Windows Credential Manager."})
+    except pywintypes.error as error:
+        if error.winerror == 1223:
+            return False
+        raise
+    return store_account(username.strip(), password)
+
+
+def save_account():
+    if not sys.stdin.isatty():
+        sys.exit("Run account setup from an interactive terminal.")
+    if not store_account(getpass.getpass("University account: ").strip(), getpass.getpass("University password: ")):
+        sys.exit("Account setup cancelled.")
     print("Saved in Windows Credential Manager.")
 
 

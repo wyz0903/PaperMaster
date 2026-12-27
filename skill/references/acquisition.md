@@ -10,7 +10,7 @@ Compare candidates with `papermaster search "10.…" --field doi --phrase --fiel
 
 ## Confirm one list in chat
 
-Use the Windows browser extension and native host bundled with PaperMaster 1.7.1. Honor requests for links only or no library changes. Select the papers first. From the installed skill directory, run `python scripts/download_papers.py submit selected.json` once. Use `submit -` to read standard input. The input is a JSON array of selected `find_papers.py` records, digital object identifiers or objects such as these.
+Use the Windows browser extension and native host bundled with PaperMaster 1.8.0. Honor requests for links only or no library changes. Select the papers first. From the installed skill directory, run `python scripts/download_papers.py submit selected.json` once. Use `submit -` to read standard input. The input is a JSON array of selected `find_papers.py` records, digital object identifiers or objects such as these.
 
 ```json
 [
@@ -21,7 +21,9 @@ Use the Windows browser extension and native host bundled with PaperMaster 1.7.1
 
 For an IEEE Xplore article, supply its title and `publication` link in the form `https://ieeexplore.ieee.org/document/NUMBER/`, or its digital object identifier. For an independent file, supply `title` and `url`. Use stable public links and include known open copies. Use sources authorized for this workflow. Respect the [publisher's terms](https://ieeexplore.ieee.org/Xplorehelp/overview-of-ieee-xplore/terms-of-use). Institutional sign-in alone does not grant permission for automated downloads.
 
-The helper resolves missing public records through OpenAlex and IEEE article numbers through Crossref. Submission saves a local `draft`. Keep its `batch` value for all subsequent commands. The browser cannot start a draft.
+For ScienceDirect, Springer Nature Link, Nature, Wiley Online Library, ACM Digital Library, ACS Publications, Taylor & Francis Online and SAGE Journals, supply the title and canonical publisher article page in `publication` or `landing_page`. Include the digital object identifier in `doi` when available. For ScienceDirect prefer the article address containing the publisher item identifier. Keep signed file addresses and login links out of the queue.
+
+The helper resolves missing public records through OpenAlex and looks up IEEE and ScienceDirect article identifiers through Crossref. Submission saves a local `draft`. Keep its `batch` value for all subsequent commands. The browser cannot start a draft.
 
 1. Show the count, each title and its proposed sources in the current chat. Ask the user once to approve downloading and importing this list. Leave the draft untouched while awaiting an explicit answer.
 2. After the user approves that list, run `python scripts/download_papers.py confirm BATCH`. The agent conveys the decision to the local host. The extension requires no interaction. If the user declines or requests changes, run `python scripts/download_papers.py cancel BATCH`. For changes, prepare and present a new draft.
@@ -35,7 +37,7 @@ Let the extension close an unattended Edge session it started after all approved
 
 ## Resume after sign-in
 
-Check `python scripts/find_papers.py --access` for the configured browser, institution and optional `automaticSignIn` setting. With explicit permission, the extension can renew Zhejiang University of Technology access once for an approved list. Keep credentials out of messages, arguments, files and logs. If verification is required, let the user complete it in the browser.
+Check `python scripts/find_papers.py --access` locally. With automatic sign-in enabled and an identity provider configured, IEEE Xplore, ScienceDirect, Springer Nature Link, Nature and Wiley can initiate institutional sign-in once per platform in an approved list. Only the supported Zhejiang University of Technology form can use an account saved in Windows Credential Manager. Other schools use their existing single sign-on session or require the user to sign in. The remaining platforms use existing publisher sessions. A school name alone does not establish access. Keep credentials out of messages, arguments, files and logs. If verification is required, let the user complete it in the browser.
 
 After access is restored or the user enables automatic sign-in, run `python scripts/download_papers.py resume BATCH`. For `school page timed out` before a saved account was requested, resume once. For transfer timeouts, the same command resumes only interrupted downloads. Wait for the original browser profile to pick up the work. Keep the same approval and monitor `status BATCH`. Leave completed papers in place. Do not loop on access failures or retry rate limits. Report the obstacle and article link for unresolved papers.
 

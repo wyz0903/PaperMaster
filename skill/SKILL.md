@@ -3,7 +3,7 @@ name: papermaster
 description: Use only for academic tasks that require scholarly papers or management of a research literature library. Find, read, download or import academic papers, review related studies, check research novelty and verify scholarly citations. 仅用于学术文献任务，包括论文检索、论文下载、论文精读、文献综述、学术引用核对和学术文献库管理。
 ---
 
-# PaperMaster 1.7.1
+# PaperMaster 1.8.0
 
 First check whether the user's goal requires academic literature. Skip PaperMaster and paper searches for unrelated tasks, including software development, troubleshooting, releases, general web searches and ordinary file downloads. Mentions of research, references, a library or the PaperMaster project alone do not trigger a search. In mixed requests, use this skill only for the academic literature portion.
 
@@ -19,7 +19,7 @@ For a download request, run `python scripts/download_papers.py submit selected.j
 
 Only after approval, run `python scripts/download_papers.py confirm BATCH` with the exact `batch` value returned for the reviewed draft. The browser works in the background without a second prompt. On refusal or changes, use `python scripts/download_papers.py cancel BATCH`. Prepare a new draft for any revised list and let the user review it. Check `python scripts/download_papers.py status BATCH` for approved downloads until completion. Verify the per-paper results and managed records. See the [full-text acquisition guide](references/acquisition.md).
 
-Use background transfers only. Leave the user's tabs, keyboard and clipboard untouched. Sign-in is controlled by the user's school access settings. When enabled, the extension can renew Zhejiang University of Technology access for an approved list. Leave verification challenges to the user. Follow the [recovery steps](references/acquisition.md#resume-after-sign-in) for interrupted downloads. Use authorized sources and keep credentials out of messages, arguments and files.
+Use background transfers only. Leave the user's tabs, keyboard and clipboard untouched. Use the configured browser session for the [supported publishers](references/acquisition.md#confirm-one-list-in-chat). The desktop School access settings control institutional sign-in. Leave verification challenges to the user. Follow the [recovery steps](references/acquisition.md#resume-after-sign-in) for interrupted downloads. Use authorized sources and keep credentials out of messages, arguments and files.
 
 Prefer the final publication, followed by Early Access, the accepted manuscript and finally a preprint. If a preferred version is unavailable, import the best accessible copy and report the version obtained. Preserve earlier copies when adding a final publication.
 

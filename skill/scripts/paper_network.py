@@ -42,7 +42,7 @@ def fetch_bytes(url, *, stopped=None, limit=8 * 1024 * 1024):
     """Use the configured proxy only after a transport failure. Check every redirect."""
     if stopped is None:
         stopped = set()
-    request = Request(url, headers={"User-Agent": "PaperMaster/1.7 (+https://github.com/wyz0903/PaperMaster)"})
+    request = Request(url, headers={"User-Agent": "PaperMaster/1.8 (+https://github.com/wyz0903/PaperMaster)"})
     for direct in (True, False):
         try:
             check_destination(url, stopped)

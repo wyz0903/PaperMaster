@@ -1,5 +1,5 @@
-function publisherHome(url) {
-  return url?.startsWith(publisher) && ['/', '/Xplore/home.jsp'].includes(new URL(url).pathname);
+function publisherHome(url, origin) {
+  return url?.startsWith(origin + '/') && ['/', '/Xplore/home.jsp'].includes(new URL(url).pathname);
 }
 
 let loginTab;
@@ -30,20 +30,19 @@ async function finishDownloads(closeEdge) {
   const window = await chrome.windows.get(tab.windowId, { populate: true });
   if (userActive || window.focused || window.state !== 'minimized' || window.tabs.length !== 1) return;
   const current = window.tabs[0];
-  if (current.id !== tab.id || (current.url && current.url !== 'about:blank' && !publisherHome(current.url))) return;
+  if (current.id !== tab.id || (current.url && current.url !== 'about:blank' && !publisherHome(current.url, tab.loginOrigin))) return;
   await chrome.tabs.remove(tab.id);
 }
 
-async function restoreSchoolAccess() {
-  const url = new URL('servlet/wayf.jsp', publisher);
-  url.searchParams.set('entityId', 'https://idp.zjut.edu.cn/idp/shibboleth');
-  url.searchParams.set('url', publisher + 'Xplore/home.jsp');
+async function restoreSchoolAccess(target, batch) {
+  const url = target.login.replace('{entity}', encodeURIComponent(batch.entityId));
+  batch.attempted.add(target.origin);
   const windows = await chrome.windows.getAll({ windowTypes: ['normal'] });
   const existing = windows.find(item => !item.incognito);
   const tab = existing
     ? await chrome.tabs.create({ windowId: existing.id, active: false, url: 'about:blank' })
     : await minimizedTab();
-  if (!existing) loginTab = tab;
+  if (!existing) loginTab = { ...tab, loginOrigin: target.origin };
   return new Promise(resolve => {
     function finish(error) {
       if (schoolRequest?.tabId !== tab.id) return;
@@ -55,7 +54,7 @@ async function restoreSchoolAccess() {
       resolve(error);
     }
     function updated(id, change, current) {
-      if (id !== tab.id || change.status !== 'complete' || !publisherHome(current.url)) return;
+      if (id !== tab.id || change.status !== 'complete' || !publisherHome(current.url, target.origin)) return;
       finish();
       if (existing && !current.active) chrome.tabs.remove(id).catch(() => {});
     }
@@ -67,37 +66,39 @@ async function restoreSchoolAccess() {
     schoolRequest = { tabId: tab.id, finish, used: false };
     chrome.tabs.onUpdated.addListener(updated);
     chrome.tabs.onRemoved.addListener(removed);
-    chrome.tabs.update(tab.id, { url: url.href }).catch(() => finish('school sign-in failed'));
+    chrome.tabs.update(tab.id, { url }).catch(() => finish('school sign-in failed'));
   });
 }
 
 // Only the local host can request an article from a confirmed list.
 async function transferArticle(port, article, batch) {
-  if (!/^[0-9]+$/.test(article)) throw new Error('Invalid article number.');
   const send = message => port.postMessage({ article, ...message });
   const limit = 64 * 1024 * 1024;
   try {
-    if (batch.institutionalSignIn === 'restore') {
-      batch.attempted = true;
-      const error = await restoreSchoolAccess();
+    const target = await articleTarget(article);
+    if (!target) return send({ error: 'Unsupported publisher article address.' });
+    const canSignIn = target.login && batch.entityId && !batch.attempted.has(target.origin);
+    if (canSignIn && batch.institutionalSignIn === 'restore') {
+      const error = await restoreSchoolAccess(target, batch);
       if (error) return send({ error });
     }
-    // The extension policy limits redirects to the publisher's secure origin.
-    const response = await fetch(publisher + 'stampPDF/getPDF.jsp?tp=&arnumber=' + article + '&ref=', {
+    const response = await fetch(target.url, {
       credentials: 'include', redirect: 'follow', signal: AbortSignal.timeout(180000),
     });
     if (response.redirected) {
-      const target = new URL(response.url);
-      if (target.origin !== new URL(publisher).origin) return send({ error: 'redirect' });
-      if (target.searchParams.getAll('arnumber').some(number => number !== article))
+      const final = new URL(response.url);
+      if (final.origin !== target.origin && (!target.asset || final.origin !== 'https://' + target.asset))
+        return send({ error: 'redirect' });
+      if (final.searchParams.getAll('arnumber').some(number => number !== article))
         return send({ error: 'The file belongs to a different article.' });
     }
     if (!response.ok && response.status !== 401) return send({ error: 'HTTP ' + response.status });
     if (response.status === 401 || /html|json/i.test(response.headers.get('content-type'))) {
       if (/not a robot|verify you are human|captcha challenge|awswaf/i.test(await response.text()))
         return send({ error: 'publisher verification' });
-      if (batch.institutionalSignIn === 'if_needed' && !batch.attempted) {
-        batch.institutionalSignIn = 'restore';
+      if (canSignIn && batch.institutionalSignIn === 'if_needed') {
+        const error = await restoreSchoolAccess(target, batch);
+        if (error) return send({ error });
         return transferArticle(port, article, batch);
       }
       return send({ error: 'access' });
@@ -154,8 +155,9 @@ async function watchBatches() {
     }
     if (message.type === 'batch') {
       if (message.state === 'running') {
-        if (running?.batch !== message.batch) running = { batch: message.batch };
+        if (running?.batch !== message.batch) running = { batch: message.batch, attempted: new Set() };
         running.institutionalSignIn = message.institutionalSignIn;
+        running.entityId = message.entityId;
       } else {
         running = null;
       }

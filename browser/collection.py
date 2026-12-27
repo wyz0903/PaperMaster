@@ -12,11 +12,10 @@ from urllib.parse import urlsplit
 from papermaster.bibliography import cover_page
 from papermaster.library import Library, open_pdf, title_key
 from skill.scripts import find_papers, school_login
-from skill.scripts.download_papers import database
+from skill.scripts.download_papers import IEEE, PLATFORMS, database
 from skill.scripts.paper_network import fetch_bytes
 
 
-PUBLISHER = "ieeexplore.ieee.org"
 MAX_FILE = 64 * 1024 * 1024
 
 
@@ -68,9 +67,9 @@ def checked_import(library, paper, source, data):
     return {"status": "imported" if record["created"] else "reused", "id": record["id"], "source": source}
 
 
-def browser_file(article, send, receive, stopped):
-    if PUBLISHER in stopped:
-        raise ValueError("IEEE Xplore paused for this batch.")
+def browser_file(domain, article, send, receive, stopped):
+    if domain in stopped:
+        raise ValueError(PLATFORMS[domain]["name"] + " paused for this batch.")
     send({"type": "article", "article": article})
     data = bytearray()
     while True:
@@ -80,7 +79,7 @@ def browser_file(article, send, receive, stopped):
         if message.get("error"):
             if message["error"].startswith("school ") or message["error"] in (
                     "access", "HTTP 401", "HTTP 403", "HTTP 429", "redirect", "publisher verification"):
-                stopped.add(PUBLISHER)
+                stopped.add(domain)
             raise ValueError(message["error"])
         if message.get("complete"):
             return bytes(data)
@@ -97,8 +96,10 @@ def collect(paper, stopped, send, receive):
         if identifier:
             return {"status": "reused", "id": identifier, "errors": errors}
         try:
-            if urlsplit(source).hostname == PUBLISHER:
-                data = browser_file(paper["article"], send, receive, stopped)
+            domain = urlsplit(source).hostname
+            if domain in PLATFORMS:
+                article = paper["article"] if domain == IEEE else source
+                data = browser_file(domain, article, send, receive, stopped)
             else:
                 data = fetch_bytes(source, stopped=stopped, limit=MAX_FILE)
             if not data.startswith(b"%PDF-") and b"<html" in data[:1024].lower():
@@ -135,10 +136,13 @@ def process_next(db, owner, send, receive, institutional_sign_in=False):
     papers, results, stopped = json.loads(items), json.loads(saved), set(json.loads(paused))
     index = results.index(None) if None in results else len(results)
     message = progress(batch, state, papers, results)
-    if institutional_sign_in and papers[index]["article"] and PUBLISHER not in stopped:
+    domains = {urlsplit(source).hostname for source in papers[index]["urls"]} - stopped
+    if institutional_sign_in and any(PLATFORMS.get(domain, {}).get("login") for domain in domains):
         access = find_papers.access()
-        if access.get("automaticSignIn") and school_login.supported(access.get("institution", "")):
+        entity = school_login.identity_provider(access)
+        if access.get("automaticSignIn") and entity:
             message["institutionalSignIn"] = "restore" if resuming else "if_needed"
+            message["entityId"] = entity
     send(message)
     try:
         result = collect(papers[index], stopped, send, receive)

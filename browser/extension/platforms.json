@@ -1,0 +1,60 @@
+{
+  "ieeexplore.ieee.org": {
+    "name": "IEEE Xplore",
+    "page": "/document/",
+    "pdf": "/stampPDF/getPDF.jsp?tp=&arnumber={id}&ref=",
+    "login": "https://ieeexplore.ieee.org/servlet/wayf.jsp?entityId={entity}&url=https%3A%2F%2Fieeexplore.ieee.org%2FXplore%2Fhome.jsp"
+  },
+  "www.sciencedirect.com": {
+    "name": "Elsevier ScienceDirect",
+    "page": "/science/article/pii/",
+    "pdf": "/science/article/pii/{id}/pdfft?isDTMRedir=true&download=true",
+    "asset": "pdf.sciencedirectassets.com",
+    "login": "https://auth.elsevier.com/ShibAuth/institutionLogin?entityID={entity}&appReturnURL=https%3A%2F%2Fwww.sciencedirect.com%2F"
+  },
+  "link.springer.com": {
+    "name": "Springer Nature Link",
+    "prefixes": ["10.1007", "10.1186"],
+    "page": "/article/",
+    "pdf": "/content/pdf/{id}.pdf",
+    "login": "https://fsso.springer.com/saml/login?idp={entity}&targetUrl=https%3A%2F%2Flink.springer.com%2F"
+  },
+  "www.nature.com": {
+    "name": "Nature",
+    "prefixes": ["10.1038"],
+    "page": "/articles/",
+    "pdf": "/articles/{id}.pdf",
+    "login": "https://sp.nature.com/saml/login?idp={entity}&targetUrl=https%3A%2F%2Fwww.nature.com%2F"
+  },
+  "onlinelibrary.wiley.com": {
+    "name": "Wiley Online Library",
+    "prefixes": ["10.1002", "10.1111"],
+    "page": "/doi/",
+    "pdf": "/doi/pdfdirect/{id}",
+    "login": "https://onlinelibrary.wiley.com/action/ssostart?idp={entity}&redirectUri=%2F"
+  },
+  "dl.acm.org": {
+    "name": "ACM Digital Library",
+    "prefixes": ["10.1145"],
+    "page": "/doi/",
+    "pdf": "/doi/pdf/{id}"
+  },
+  "pubs.acs.org": {
+    "name": "ACS Publications",
+    "prefixes": ["10.1021"],
+    "page": "/doi/",
+    "pdf": "/doi/pdf/{id}"
+  },
+  "www.tandfonline.com": {
+    "name": "Taylor & Francis Online",
+    "prefixes": ["10.1080"],
+    "page": "/doi/full/",
+    "pdf": "/doi/pdf/{id}"
+  },
+  "journals.sagepub.com": {
+    "name": "SAGE Journals",
+    "prefixes": ["10.1177"],
+    "page": "/doi/",
+    "pdf": "/doi/pdf/{id}"
+  }
+}

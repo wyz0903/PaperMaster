@@ -2,16 +2,36 @@ const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const { existsSync } = require('node:fs');
 const path = require('node:path');
+const platforms = require('../browser/extension/platforms.json');
+const defaultPlatform = 'ieeexplore.ieee.org';
+const university = 'Zhejiang University of Technology';
+const universityId = 'https://idp.zjut.edu.cn/idp/shibboleth';
 
 const browsers = new Map([
   ['edge', 'Microsoft/Edge/Application/msedge.exe'],
   ['chrome', 'Google/Chrome/Application/chrome.exe'],
 ]);
 
-function accessSettings({ browser, institution, automaticSignIn }) {
+function isZjut(institution) {
+  return [university.toLowerCase(), '浙江工业大学'].includes(institution.trim().toLowerCase());
+}
+
+function accessSettings({ browser, institution, automaticSignIn, platform, entityId }) {
   if (!browsers.has(browser)) throw new Error('请选择 Microsoft Edge 或 Google Chrome。');
   const settings = { browser, institution: institution.trim() };
-  if (automaticSignIn === true) settings.automaticSignIn = true;
+  if (platform) {
+    if (!Object.hasOwn(platforms, platform)) throw new Error('请选择受支持的出版平台。');
+    settings.platform = platform;
+  }
+  if (!isZjut(institution) && entityId?.trim()) {
+    if (!/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(?:\/[a-z0-9_./~-]*)?$/i.test(entityId.trim()))
+      throw new Error('请填写学校图书馆提供的机构标识，不要填带参数的登录网址。');
+    settings.entityId = entityId.trim();
+  }
+  if (automaticSignIn === true) {
+    if (!settings.entityId && !isZjut(institution)) throw new Error('请先填写机构标识，或选择浙江工业大学。');
+    settings.automaticSignIn = true;
+  }
   return settings;
 }
 
@@ -20,12 +40,36 @@ function browserPath(browser) {
   return roots.filter(Boolean).map(root => path.join(root, browsers.get(browser))).find(file => existsSync(file));
 }
 
-async function openIeeeXplore(browser) {
+function platformAddress({ platform = defaultPlatform, institution, entityId }) {
+  if (!Object.hasOwn(platforms, platform)) throw new Error('请选择受支持的出版平台。');
+  const entity = isZjut(institution) ? universityId : entityId;
+  const login = platforms[platform].login;
+  return entity && login ? login.replace('{entity}', encodeURIComponent(entity)) : 'https://' + platform + '/';
+}
+
+async function openPlatform(settings) {
+  const { browser } = settings;
   const executable = browserPath(browser);
   if (!executable) throw new Error('未找到所选浏览器，请先安装或改用另一款浏览器。');
-  const child = spawn(executable, ['https://ieeexplore.ieee.org/'], { detached: true, stdio: 'ignore' });
+  const child = spawn(executable, [platformAddress(settings)], { detached: true, stdio: 'ignore' });
   await once(child, 'spawn');
   child.unref();
 }
 
-module.exports = { accessSettings, openIeeeXplore };
+async function setupAccess(directory, action, settings) {
+  const executable = path.join(directory, 'PaperMasterBrowser', 'PaperMasterBrowser.exe');
+  if (!existsSync(executable)) throw new Error('未找到浏览器组件，请安装完整版 PaperMaster。');
+  const install = action === 'install';
+  if (!install && (action !== 'account' || !isZjut(settings.institution)))
+    throw new Error('仅浙江工业大学支持保存学校账号。');
+  const args = install ? ['--install', settings.browser] : ['--save-school-account'];
+  const child = spawn(executable, args, { windowsHide: true, stdio: 'ignore' });
+  const [code] = await once(child, 'exit');
+  if (!install && code === 2) return '已取消，原有账号未改动。';
+  if (code !== 0) throw new Error(install ? '安装失败，请完全退出浏览器后重试。' : '保存失败，请检查 Windows 凭据管理器。');
+  return install ? '组件已安装。请在 ' + settings.browser + '://extensions 打开开发人员模式，选择“加载解压缩的扩展”，再选择 ' +
+    path.join(process.env.LOCALAPPDATA, 'PaperMaster', 'extension') + '。已有扩展请点“重新加载”。' :
+    '账号已存入 Windows 凭据管理器。请勾选自动登录并保存设置。';
+}
+
+module.exports = { accessSettings, platforms, openPlatform, platformAddress, setupAccess };

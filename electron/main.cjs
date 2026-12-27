@@ -4,7 +4,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { Backend } = require('./backend.cjs');
-const { accessSettings, openIeeeXplore } = require('./access.cjs');
+const { accessSettings, platforms, openPlatform, setupAccess } = require('./access.cjs');
 const { DEFAULT_REPOSITORY, checkForUpdates, downloadAndVerifyAsset, isAllowedGitHubUrl } = require('./updates.cjs');
 
 app.commandLine.appendSwitch('lang', 'zh-CN');
@@ -299,13 +299,18 @@ async function initialize() {
 
   ipcMain.handle('get-access', event => {
     validateSender(event);
-    return loadPreferences().access || { browser: 'edge', institution: '' };
+    return { browser: 'edge', institution: '', ...loadPreferences().access, platforms };
+  });
+  ipcMain.handle('setup-access', (event, action, settings) => {
+    validateSender(event);
+    const directory = app.isPackaged ? path.join(process.resourcesPath, 'browser') : path.join(root, 'build', 'browser', 'dist');
+    return setupAccess(directory, action, accessSettings(settings));
   });
   ipcMain.handle('save-access', async (event, settings, open) => {
     validateSender(event);
     const access = accessSettings(settings);
     savePreferences({ access });
-    if (open) await openIeeeXplore(access.browser);
+    if (open) await openPlatform(access);
   });
 
   const { theme } = loadPreferences();

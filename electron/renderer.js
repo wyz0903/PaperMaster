@@ -398,27 +398,68 @@ async function importShared() {
   status(parts.length ? `共享包处理完成：${parts.join('，')}。` : '共享包没有需要导入的内容。', result.errors > 0);
 }
 
+function updateLoginHelp() {
+  const university = ['浙江工业大学', 'zhejiang university of technology'].includes($('institution').value.trim().toLowerCase());
+  $('account-setup').hidden = !university;
+  $('entity-label').hidden = university;
+  $('entity-id').disabled = university;
+  const configured = university || !!$('entity-id').value.trim();
+  $('automatic-login').disabled = !configured;
+  if (!configured) $('automatic-login').checked = false;
+  const automatic = configured && $('access-platform').selectedOptions[0]?.dataset.login === 'true';
+  $('login-help').textContent = automatic
+    ? '该平台支持直达学校认证。' + (university ? '保存账号后可自动填写。' : '可复用学校单点登录会话。') + '验证码或多因素验证需本人完成。'
+    : '请在平台选择“通过机构登录”并找到学校。登录后可复用此浏览器的访问权限。';
+}
+
 async function openAccessDialog() {
   const access = await api.getAccess();
   $('access-browser').value = access.browser;
   $('institution').value = access.institution;
+  $('entity-id').value = access.entityId || '';
+  $('access-platform').replaceChildren(...Object.entries(access.platforms).map(([host, platform]) => {
+    const option = new Option(platform.name, host);
+    option.dataset.login = String(!!platform.login);
+    return option;
+  }));
+  $('access-platform').value = access.platform || 'ieeexplore.ieee.org';
   $('automatic-login').checked = access.automaticSignIn === true;
+  $('install-result').hidden = true;
+  updateLoginHelp();
   $('access-browser').setCustomValidity('');
   $('access-dialog').showModal();
 }
 
 $('access').onclick = () => run(openAccessDialog);
 $('access-cancel').onclick = () => $('access-dialog').close();
-$('access-form').oninput = () => $('access-browser').setCustomValidity('');
+$('access-form').oninput = () => {
+  $('access-browser').setCustomValidity('');
+  updateLoginHelp();
+};
+async function setupAccess(action, button, result) {
+  button.disabled = true;
+  result.hidden = false;
+  result.textContent = action === 'install' ? '正在安装浏览器组件…' : '请在 Windows 凭据窗口填写学校账号。';
+  try {
+    result.textContent = await api.setupAccess(action, { browser: $('access-browser').value, institution: $('institution').value });
+  } catch (error) {
+    result.textContent = error.message.replace(/^.*Error: /, '');
+  } finally {
+    button.disabled = false;
+  }
+}
+$('access-install').onclick = () => setupAccess('install', $('access-install'), $('install-result'));
+$('access-account').onclick = () => setupAccess('account', $('access-account'), $('account-result'));
 $('access-form').onsubmit = async event => {
   event.preventDefault();
   const open = event.submitter === $('access-open');
   const settings = { browser: $('access-browser').value, institution: $('institution').value,
+    platform: $('access-platform').value, entityId: $('entity-id').value,
     automaticSignIn: $('automatic-login').checked };
   try {
     await api.saveAccess(settings, open);
     $('access-dialog').close();
-    status(open ? '已在所选浏览器中打开 IEEE Xplore。' : '学校访问设置已保存。');
+    status(open ? '已在所选浏览器中打开 ' + $('access-platform').selectedOptions[0].text + '。' : '学校访问设置已保存。');
   } catch (error) {
     $('access-browser').setCustomValidity(error.message.replace(/^.*Error: /, ''));
     $('access-browser').reportValidity();

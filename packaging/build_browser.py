@@ -17,6 +17,7 @@ def build_host():
     subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--onedir", "--console",
                     "--name", "PaperMasterBrowser", "--copy-metadata", "pymupdf",
                     "--hidden-import", "win32timezone",
+                    "--add-data", f"{ROOT / 'browser' / 'extension' / 'platforms.json'}:skill/scripts",
                     *(option for name in excluded for option in ("--exclude-module", name)),
                     "--distpath", build / "dist", "--workpath", build / "work", "--specpath", build,
                     "--paths", ROOT, ROOT / "browser" / "host.py"], cwd=ROOT, check=True)

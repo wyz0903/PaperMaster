@@ -13,6 +13,7 @@ SOURCES = {
     "scripts/find_papers.py": ROOT / "skill" / "scripts" / "find_papers.py",
     "scripts/download_papers.py": ROOT / "skill" / "scripts" / "download_papers.py",
     "scripts/paper_network.py": ROOT / "skill" / "scripts" / "paper_network.py",
+    "scripts/platforms.json": ROOT / "browser" / "extension" / "platforms.json",
     "scripts/school_login.py": ROOT / "skill" / "scripts" / "school_login.py",
     "scripts/verify_papers.py": ROOT / "skill" / "scripts" / "verify_papers.py",
     "references/acquisition.md": ROOT / "skill" / "references" / "acquisition.md",

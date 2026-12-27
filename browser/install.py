@@ -11,14 +11,14 @@ NAME = "org.papermaster.browser"
 ORIGIN = "chrome-extension://akagfbddippfkomgafbhioaibfajfoml/"
 
 
-def install(browser):
+def install(browser, root=ROOT):
     import winreg
 
     destination = Path(os.environ["LOCALAPPDATA"]) / "PaperMaster"
     binary = destination / "browser-host"
-    shutil.copytree(ROOT / "PaperMasterBrowser", binary, dirs_exist_ok=True)
+    shutil.copytree(root / "PaperMasterBrowser", binary, dirs_exist_ok=True)
     extension = destination / "extension"
-    shutil.copytree(ROOT / "extension", extension, dirs_exist_ok=True)
+    shutil.copytree(root / "extension", extension, dirs_exist_ok=True)
     manifest = binary / "host.json"
     manifest.write_text(json.dumps({
         "name": NAME, "description": "PaperMaster local browser connection",

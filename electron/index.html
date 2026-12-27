@@ -203,21 +203,29 @@
   <dialog id="access-dialog" class="share-dialog" aria-labelledby="access-title">
     <header class="share-header">
       <h2 id="access-title">学校访问</h2>
-      <p class="share-description">在常用浏览器中使用 PaperMaster 扩展，保留已有的学校登录状态。</p>
+      <p class="share-description">首次使用请安装扩展，再通过学校登录。下载时优先复用浏览器中的访问权限。</p>
     </header>
     <form id="access-form" class="share-body" autocomplete="off">
-      <label>浏览器
-        <select id="access-browser" autofocus><option value="edge">Microsoft Edge</option><option value="chrome">Google Chrome</option></select>
-      </label>
-      <label>学校名称<input id="institution" placeholder="输入出版商列出的学校英文名" maxlength="160"></label>
-      <label class="automatic-login"><input id="automatic-login" type="checkbox">允许扩展为已确认的下载清单自动登录浙江工业大学</label>
-      <p class="share-description">扩展会先使用现有的 IEEE Xplore 访问权限。需要重新登录时，仅在学校认证页使用已保存的账号。遇到验证码会暂停。</p>
-      <p class="skill-note">手动登录时，在 IEEE Xplore 选择“通过机构登录”和浙江工业大学。</p>
+      <div class="access-row">
+        <label>浏览器<select id="access-browser" autofocus><option value="edge">Microsoft Edge</option><option value="chrome">Google Chrome</option></select></label>
+        <button id="access-install" class="button" type="button">安装或更新浏览器组件</button>
+      </div>
+      <p id="install-result" class="share-description" role="status" hidden></p>
+      <label>学校名称<input id="institution" list="institutions" placeholder="选择或填写学校名称" maxlength="160"></label>
+      <datalist id="institutions"><option value="浙江工业大学"></option><option value="Zhejiang University of Technology"></option></datalist>
+      <label id="entity-label">学校身份提供方标识（可选）<input id="entity-id" type="url" placeholder="由图书馆提供的机构标识，例如 https://idp.example.edu/idp/shibboleth" maxlength="500"></label>
+      <div id="account-setup" hidden>
+        <button id="access-account" class="button" type="button">保存或更换学校账号</button>
+        <p id="account-result" class="share-description" role="status">仅在浙江工业大学认证页填入账号。账号和密码保存在 Windows 凭据管理器中。</p>
+      </div>
+      <label class="automatic-login"><input id="automatic-login" type="checkbox">允许为已确认的下载清单自动发起机构登录</label>
+      <label>首次登录的平台<select id="access-platform"></select></label>
+      <p id="login-help" class="share-description"></p>
     </form>
     <footer class="share-footer">
       <button id="access-cancel" class="button quiet" type="button">取消</button>
       <button id="access-save" class="button primary" type="submit" form="access-form">保存</button>
-      <button id="access-open" class="button" type="submit" form="access-form">打开 IEEE Xplore</button>
+      <button id="access-open" class="button" type="submit" form="access-form">保存并前往登录</button>
     </footer>
   </dialog>
 

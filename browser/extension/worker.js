@@ -2,7 +2,33 @@ const host = 'org.papermaster.browser';
 const storage = chrome.storage.session;
 const publisher = 'https://ieeexplore.ieee.org/';
 const school = 'https://oauth.zjut.edu.cn/cas/login';
+const platforms = fetch(chrome.runtime.getURL('platforms.json')).then(response => response.json());
 let schoolRequest;
+
+async function articleTarget(article) {
+  const sites = await platforms;
+  if (/^\d+$/.test(article)) {
+    const site = sites['ieeexplore.ieee.org'];
+    return { ...site, origin: new URL(publisher).origin, url: publisher + site.pdf.slice(1).replace('{id}', article) };
+  }
+  if (typeof article !== 'string' || !article.startsWith('https://')) return;
+  const page = new URL(article);
+  const site = sites[page.hostname];
+  if (!site || page.port || page.username || page.password || page.origin === new URL(publisher).origin) return;
+  const path = decodeURIComponent(page.pathname);
+  let id;
+  if (page.hostname === 'www.sciencedirect.com') {
+    id = path.match(/^\/science\/article\/(?:abs\/)?pii\/([a-zA-Z0-9]+)(?:\/pdfft|\/)?$/)?.[1];
+  } else if (page.hostname === 'www.nature.com') {
+    id = path.match(/^\/articles\/([a-zA-Z0-9._-]+)\/?$/)?.[1]?.replace(/\.pdf$/, '');
+  } else {
+    id = path.match(/^\/(?:article|content\/pdf|doi(?:\/abs|\/full|\/pdf|\/pdfdirect|\/epdf)?)\/(10\.\d{4,9}\/[-a-zA-Z0-9_.();:/]+)$/)?.[1];
+    if (id && !site.prefixes.includes(id.split('/')[0])) return;
+    if (path.startsWith('/content/pdf/')) id = id?.replace(/\.pdf$/, '');
+  }
+  if (!id || id.includes('..')) return;
+  return { ...site, origin: page.origin, url: page.origin + site.pdf.replace('{id}', id) };
+}
 
 async function status(text, title) {
   await chrome.action.setBadgeBackgroundColor({ color: text === '!' ? '#A23B28' : '#165C53' });
@@ -64,14 +90,14 @@ function fullText(url) {
   return path === '/stampPDF/getPDF.jsp' || /\.pdf$/i.test(path);
 }
 
-async function savePaper(tab) {
-  const url = fullText(tab.url) ? tab.url :
-    await chrome.tabs.sendMessage(tab.id, { type: 'selected-paper' });
-  if (!fullText(url)) return status('!', 'Open the authorized full text and select PaperMaster again.');
-  const filename = 'PaperMaster/IEEE-' + crypto.randomUUID() + '.pdf';
+async function savePaper(tab, target) {
+  const url = target?.url || (fullText(tab.url) ? tab.url :
+    await chrome.tabs.sendMessage(tab.id, { type: 'selected-paper' }));
+  if (!target && !fullText(url)) return status('!', 'Open the authorized full text and select PaperMaster again.');
+  const filename = 'PaperMaster/Paper-' + crypto.randomUUID() + '.pdf';
   await status('…', 'Saving the selected full text.');
   const id = await chrome.downloads.download({ url, filename, saveAs: false, conflictAction: 'uniquify' });
-  await chrome.storage.local.set({ ['file-' + id]: filename });
+  await chrome.storage.local.set({ ['file-' + id]: { filename, origin: new URL(url).origin } });
   await finish(id);
 }
 
@@ -87,14 +113,17 @@ function finish(id) {
 
 async function importFile(id) {
   const key = 'file-' + id;
-  const filename = (await chrome.storage.local.get(key))[key];
-  if (!filename) return;
+  const saved = (await chrome.storage.local.get(key))[key];
+  if (!saved) return;
   const [item] = await chrome.downloads.search({ id });
   if (item?.state === 'in_progress') return;
   if (item?.state === 'interrupted' && item.canResume)
     return status('!', 'Resume the file in Downloads to continue importing.');
-  if (item?.state !== 'complete' || item.byExtensionId !== chrome.runtime.id ||
-      !item.finalUrl.startsWith(publisher) || !item.filename.replaceAll('\\', '/').endsWith('/' + filename)) {
+  const site = (await platforms)[new URL(saved.origin).hostname];
+  const final = item?.finalUrl && new URL(item.finalUrl);
+  if (item?.state !== 'complete' || item.byExtensionId !== chrome.runtime.id || !site || !final ||
+      (final.origin !== saved.origin && (!site.asset || final.origin !== 'https://' + site.asset)) ||
+      !item.filename.replaceAll('\\', '/').endsWith('/' + saved.filename)) {
     await chrome.storage.local.remove(key);
     return status('!', 'Download incomplete or redirected. Check the file in Downloads.');
   }
@@ -117,8 +146,10 @@ async function action(tab) {
     return chrome.tabs.sendMessage(tab.id, { type: 'user-sign-in' });
   }
   if (tab.url?.startsWith(publisher)) return savePaper(tab);
+  const target = await articleTarget(tab.url);
+  if (target) return savePaper(tab, target);
   const result = await chrome.runtime.sendNativeMessage(host, { type: 'check' });
-  await status(result.status === 'connected' ? 'OK' : '!', 'Open a paper on IEEE Xplore.');
+  await status(result.status === 'connected' ? 'OK' : '!', 'Open an article on a supported publisher site.');
 }
 
 chrome.action.onClicked.addListener(tab => {

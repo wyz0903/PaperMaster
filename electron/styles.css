@@ -517,9 +517,13 @@ details[open] summary svg { transform: rotate(180deg); }
 #dismiss { color: inherit; }
 #library-dialog { width: min(510px, 90vw); }
 #library-dialog .share-footer { justify-content: end; }
-#access-dialog { width: min(480px, 90vw); }
+#access-dialog { width: min(560px, 90vw); }
 #access-form label { display: grid; gap: 6px; margin-bottom: 12px; color: var(--ink-secondary); }
 #access-form .automatic-login { display: flex; align-items: center; }
+#access-form .access-row { display: grid; align-items: end; grid-template-columns: 1fr auto; gap: 12px; margin-bottom: 12px; }
+#access-form .access-row label { margin: 0; }
+#access-form [role="status"] { margin: 6px 0 12px; overflow-wrap: anywhere; user-select: text; }
+#access-form input[type="url"] { width: 100%; min-width: 0; }
 #access-cancel { margin-right: auto; }
 
 .dropping .workspace::before {

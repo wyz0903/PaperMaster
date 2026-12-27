@@ -4,18 +4,31 @@ Use your normal browser profile for a paper you are authorized to download and s
 
 ## Install on Windows
 
-1. Choose Microsoft Edge or Google Chrome. For automatic university form completion, select Zhejiang University of Technology in the desktop School access settings. Public downloads work without this setting.
-2. With the browser closed, run `python "$env:LOCALAPPDATA\Programs\PaperMaster\resources\browser\install.py" --browser edge` in PowerShell to install or update the current user's extension and native messaging host. For Chrome, use `--browser chrome`. From a source checkout, run `python packaging/build_browser.py` with PyInstaller and pywin32 installed, then `python build/browser/dist/install.py --browser edge`.
-3. Open `edge://extensions` or `chrome://extensions`, turn on Developer mode and choose **Load unpacked**. Select the printed directory, normally `%LOCALAPPDATA%\PaperMaster\extension`. For an existing installation, select **Reload** once. Pin PaperMaster to the toolbar.
-4. Select PaperMaster on an unrelated web page to check the local connection. An **OK** badge confirms that the browser can reach the host.
-5. To save or replace the university account, run `python scripts/school_login.py` privately from the installed skill directory. Both prompts hide input. Delete the `PaperMaster/IEEE Xplore/oauth.zjut.edu.cn` entry in Windows Credential Manager to remove it.
+1. Install PaperMaster. In the desktop **School access** dialog, choose Microsoft Edge or Google Chrome. Close that browser for the installation and select **Install or update browser components**. This registers the local host for your Windows account.
+2. In that browser profile, open `edge://extensions` or `chrome://extensions`, turn on Developer mode and choose **Load unpacked**. Select `%LOCALAPPDATA%\PaperMaster\extension`. For an existing installation select **Reload**. Review access to the listed publisher sites. Select the extension on a blank page to check the local connection. An **OK** badge confirms that the browser can reach the host.
+3. Enter your institution in **School access**. Choose a platform and select **Save and go to sign-in**. Use the university's official institutional login. Confirm that access is attributed to your institution. Each publisher has its own session and subscription coverage.
+4. For background downloads with a research agent, install the agent skill from the Help menu. Use Python 3.12 or later for its scripts. Leave Google Chrome running if selected. Microsoft Edge can start on demand.
+
+For a source build, run `python packaging/build_browser.py` with PyInstaller and pywin32 installed, then `python build/browser/dist/install.py --browser edge`. Use `--browser chrome` for Google Chrome.
+
+## Supported article platforms
+
+| Platform | Article identification | Institutional access |
+| --- | --- | --- |
+| IEEE Xplore | Document number | Direct institutional sign-in or existing session |
+| Elsevier ScienceDirect | Publisher item identifier from a ScienceDirect link or Crossref | [Direct institutional sign-in](https://www.elsevier.support/elsevieraccess/answer/how-can-i-build-a-wayfless-url-to-elsevier-products) or existing session |
+| Springer Nature Link and Nature | Article link or digital object identifier | [Direct institutional sign-in](https://support.springernature.com/en/support/solutions/articles/6000079269-construct-a-wayfless-url-in-shibboleth) or existing session |
+| Wiley Online Library | Article link or digital object identifier | [Direct institutional sign-in](https://onlinelibrary.wiley.com/library-info/resources/technical-information) or existing session |
+| ACM Digital Library, ACS Publications, Taylor & Francis Online and SAGE Journals | Article link or digital object identifier | Existing browser session or campus network |
+
+The extension requests the article file for a supported record. Publisher viewers, additional authentication and access limits can prevent delivery. Use the publisher's download control and import an authorized file manually if direct delivery is unavailable. A publisher link does not establish subscription coverage.
 
 ## Confirm a list once in chat
 
-Update the agent skill with `python packaging/build_skill.py --target "$HOME\.agents\skills\papermaster"` in PowerShell. Ask the agent to submit the selected papers using the [acquisition guide](../skill/references/acquisition.md).
+Ask the agent to submit the selected papers using the [acquisition guide](../skill/references/acquisition.md).
 
 1. Review the titles and sources in chat. Reply there to approve the entire list, request changes or cancel. Only the approved list enters the download queue.
-2. With Microsoft Edge selected in School access, confirmation starts Edge in the background if it is closed. For Google Chrome, keep the browser open. Downloads run without opening the extension or any article tabs. The extension uses the current session for permitted IEEE Xplore requests. The local host retrieves public files directly, with the system proxy as a fallback for transport errors.
+2. Downloads run without opening the extension or any article tabs. The extension uses the publisher session for authorized requests. The local host retrieves independent public files directly, with the system proxy as a fallback for transport errors.
 3. Hover over the icon for progress. **OK** indicates that all selections are in the active library. **!** indicates that at least one selection needs attention. The agent can read per-paper results. Reopening the same browser profile resumes a confirmed batch from the first unfinished paper.
 
 When PaperMaster starts Edge, only that process inherits the approved batch identifier. After the queue drains, the extension closes its own minimized sign-in tab. If no window was needed, it briefly creates and closes a minimized blank tab so Edge can exit normally. Existing sessions, user activity, verification prompts and active browser downloads prevent automatic exit. PaperMaster leaves Edge background and startup settings unchanged.
@@ -24,14 +37,18 @@ The local queue in `%LOCALAPPDATA%\PaperMaster\downloads.sqlite3` stores titles,
 
 ## Institutional sign-in for approved lists
 
-Automatic sign-in is optional. In School access, select Zhejiang University of Technology and enable automatic sign-in for confirmed downloads. The extension uses the existing IEEE Xplore session first. If it needs a new session it opens the institution's sign-in link in an inactive tab or a minimized window. Only the sign-in tab for this request can use the saved university account automatically. In an existing window, the extension closes its tab on return to IEEE Xplore. If it created a minimized window, it keeps the session open until the batch finishes. Verification challenges stay open for the user.
+At Zhejiang University of Technology, choose the university in **School access**, select **Save or change school account**, and enter credentials in the Windows dialog. Enable institutional sign-in for confirmed downloads and save. Windows Credential Manager holds the account. Delete the `PaperMaster/IEEE Xplore/oauth.zjut.edu.cn` entry there to remove it. Only the official Zhejiang University of Technology sign-in form can receive those credentials.
+
+At other institutions, request the identity provider's entity identifier from the library. Enter its secure address in **School access** and enable institutional sign-in. A supported platform can redirect through the university's single sign-on session. Users complete any password, verification or additional factor requested by their school. If the identifier is unavailable, leave it blank, sign in on the selected platform and keep the same browser profile. Typing a university name alone supplies no authentication.
+
+Each approved list uses the existing session first. A supported platform can initiate one sign-in per list in an inactive tab or a minimized window. Verification challenges stay open for the user.
 
 After restoring access, use the [same approved batch](../skill/references/acquisition.md#resume-after-sign-in) to resume the interrupted papers. Rate limits remain in effect.
 
 ## Save a single paper manually
 
 1. Open the article in your browser. If prompted, select **Institutional Sign In**, then **Zhejiang University of Technology**. The extension checks the university page and form destination before filling the saved account once. If the university page opened separately, select PaperMaster there to request sign-in. Complete any additional verification yourself.
-2. Open the authorized full text and select PaperMaster on the toolbar. The extension uses the displayed file or a single matching link. A download runs in the background without changing the selected tab. The browser can still prompt according to your download settings.
+2. Open the authorized full text and select PaperMaster on the toolbar. The extension recognizes supported article addresses. On IEEE Xplore it uses the displayed file or a single matching link. A download runs in the background without changing the selected tab. The browser can still prompt according to your download settings.
 3. **OK** indicates a successful import or an existing record. Hover over the icon for the identifier. The downloaded file stays in the PaperMaster subdirectory of the browser's download folder. **!** indicates that a step needs attention. If the viewer provides no direct file, use the publisher's download control and drop the permitted local copy into PaperMaster.
 
 The extension uses a short-lived tab identifier for sign-in and tracks only downloads it initiates. It passes the completed local file path to the native host. The host validates the file and uses the PaperMaster library's local importer. It accepts requests from the registered extension identifier only. The extension stores neither credentials nor browser cookies.

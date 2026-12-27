@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import shutil
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -36,7 +37,7 @@ class HostTests(unittest.TestCase):
             root = Path(temp) / "PaperMaster"
             root.mkdir()
             self.assertEqual(host.import_download(str(root / "unrelated.pdf"))["status"], "invalid_path")
-            invalid = root / ("IEEE-" + "a" * 36 + ".pdf")
+            invalid = root / ("Paper-" + "a" * 36 + ".pdf")
             for data in (b"<html>Login</html>", b"%PDF-partial"):
                 invalid.write_bytes(data)
                 self.assertEqual(host.import_download(str(invalid))["status"], "invalid_file")
@@ -45,6 +46,14 @@ class HostTests(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("PAPERMASTER_TEST_EXTENSION"), "Requires Playwright Chromium")
 class ExtensionTests(unittest.TestCase):
+    def wait_for_reply(self, page, worker, expression, seconds=45):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            if value := worker.evaluate(expression):
+                return value
+            page.wait_for_timeout(100)
+        self.fail(f"Missing extension reply for {expression}. Pages: {[tab.url for tab in page.context.pages]}")
+
     def test_background_delivery_without_a_popup_or_tabs(self):
         from playwright.sync_api import sync_playwright
 
@@ -65,8 +74,15 @@ class ExtensionTests(unittest.TestCase):
                   onDisconnect: {addListener() {}},
                   postMessage: item => sent.push(item),
                 });
+                const extensionFetch = self.fetch.bind(self);
                 self.fetch = async (url, options) => {
+                  if (url.startsWith('chrome-extension:')) return extensionFetch(url);
                   requests.push([url, options.credentials, options.redirect]);
+                  if (!url.startsWith('https://ieeexplore.ieee.org/')) {
+                    if (requests.filter(([source]) => source === url).length === 1)
+                      return new Response('Sign in', {status: 401});
+                    return new Response(new Uint8Array([37,80,68,70]), {headers:{'Content-Type':'application/pdf'}});
+                  }
                   if (url.includes('654321') || (url.includes('123456') && self.expired && !schoolCalls.length))
                     return new Response('<html>Login</html>', {headers:{'Content-Type':'text/html'}});
                   if (url.includes('654330'))
@@ -84,8 +100,7 @@ class ExtensionTests(unittest.TestCase):
             try:
                 target = browser.service_workers[0] if browser.service_workers else browser.wait_for_event("serviceworker")
                 page = browser.new_page()
-                page.wait_for_timeout(200)
-                self.assertEqual(target.evaluate("sent[0].type"), "watch")
+                self.assertEqual(self.wait_for_reply(page, target, "sent[0]?.type"), "watch")
                 tabs = browser.pages
                 target.evaluate("deliver({type:'article',article:'123456'})")
                 self.assertEqual(target.evaluate("requests"), [])
@@ -119,6 +134,13 @@ class ExtensionTests(unittest.TestCase):
     def exercise_background_login(self, page, worker):
         from urllib.parse import parse_qs, urlsplit
         home = "https://ieeexplore.ieee.org/Xplore/home.jsp"
+        logins = {
+            "auth.elsevier.com": ("https://www.sciencedirect.com/science/article/pii/S123456", "entityID"),
+            "fsso.springer.com": ("https://link.springer.com/article/10.1007/abc", "idp"),
+            "sp.nature.com": ("https://www.nature.com/articles/s123456", "idp"),
+            "onlinelibrary.wiley.com": ("https://onlinelibrary.wiley.com/doi/10.1002/abc", "idp"),
+        }
+        redirects = []
         sign_ins, posts = [], []
         form = FORM.replace('id="dl"', 'id="dl" type="button"') + """
             <script>window.addEventListener("load", () => {
@@ -127,6 +149,14 @@ class ExtensionTests(unittest.TestCase):
 
         def serve(route):
             request = route.request
+            address = urlsplit(request.url)
+            if address.hostname in logins and address.query:
+                article, parameter = logins[address.hostname]
+                redirects.append((address.hostname, parse_qs(address.query).get(parameter)))
+                destination = "https://" + urlsplit(article).hostname + "/"
+                return route.fulfill(content_type="text/html", body=f"<script>location.replace('{destination}')</script>")
+            if address.path == "/" and address.hostname in {urlsplit(a).hostname for a, _ in logins.values()}:
+                return route.fulfill(content_type="text/html", body="Access restored")
             if request.url.startswith("https://ieeexplore.ieee.org/servlet/wayf.jsp?"):
                 sign_ins.append(parse_qs(urlsplit(request.url).query))
                 return route.fulfill(content_type="text/html", body=f"<script>location.replace('{LOGIN}')</script>")
@@ -142,14 +172,11 @@ class ExtensionTests(unittest.TestCase):
         def request(batch, article, mode="if_needed"):
             worker.evaluate("""([batch, article, mode]) => {
                 sent.length = 0;
-                deliver({type:'batch', state:'running', batch, total:2, completed:0, institutionalSignIn:mode});
+                deliver({type:'batch', state:'running', batch, total:2, completed:0, institutionalSignIn:mode,
+                         entityId:'https://idp.zjut.edu.cn/idp/shibboleth'});
                 deliver({type:'article', article});
             }""", [batch, article, mode])
-            for _ in range(60):
-                if worker.evaluate("sent.at(-1)?.complete || sent.at(-1)?.error"):
-                    break
-                page.wait_for_timeout(100)
-            return worker.evaluate("sent.at(-1)?.error || sent.at(-1)?.complete")
+            return self.wait_for_reply(page, worker, "sent.at(-1)?.error || sent.at(-1)?.complete", 95)
 
         page.context.route("**/*", serve)
         tabs = list(page.context.pages)
@@ -164,6 +191,11 @@ class ExtensionTests(unittest.TestCase):
         self.assertEqual(len(sign_ins), 1)
         self.assertEqual(tabs, page.context.pages)
         self.assertEqual(page.url, "about:blank")
+        for article, _ in logins.values():
+            self.assertIs(request("mixed", article), True)
+        self.assertEqual(redirects, [(host, ["https://idp.zjut.edu.cn/idp/shibboleth"]) for host in logins])
+        self.assertEqual(len(posts), 1)
+        self.assertEqual(tabs, page.context.pages)
         # Headless Chromium reports normal state even after minimizing a window.
         worker.evaluate("""() => {
             const getWindow = chrome.windows.get.bind(chrome.windows);
@@ -302,7 +334,7 @@ class ExtensionTests(unittest.TestCase):
         form = FORM
         page.goto(ARTICLE)
         page.click("a:first-child")
-        page.wait_for_url(ARTICLE, timeout=4000)
+        page.wait_for_url(ARTICLE)
         page.locator('a[href$=".pdf"]').wait_for(timeout=3000)
         self.assertEqual(posts, ["username=sample&password=fixture"])
         self.assertEqual(worker.evaluate("calls"), ["school"])

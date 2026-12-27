@@ -63,6 +63,9 @@ def paper(work):
         "open_copies": list(best.values()),
     }
     landing = primary.get("landing_page_url") or ""
+    if landing.startswith("https://") and not landing.startswith("https://doi.org/"):
+        result["landing_page"] = landing
+        result["article_version"] = primary.get("version")
     match = re.fullmatch(r"https?://ieeexplore\.ieee\.org/(?:abstract/)?document/([0-9]+)/?", landing)
     if match:
         result["article"] = match[1]
@@ -78,7 +81,7 @@ def access():
     if not path.is_file():
         return {}
     settings = json.loads(path.read_text(encoding="utf-8")).get("access", {})
-    result = {key: settings[key] for key in ("browser", "institution") if settings.get(key)}
+    result = {key: settings[key] for key in ("browser", "institution", "entityId", "platform") if settings.get(key)}
     if settings.get("automaticSignIn") is True:
         result["automaticSignIn"] = True
     return result

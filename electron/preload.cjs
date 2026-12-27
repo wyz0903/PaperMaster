@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('papermaster', {
   importShared: resolutions => ipcRenderer.invoke('share-import', resolutions),
   agentSkill: () => ipcRenderer.invoke('agent-skill'),
   getAccess: () => ipcRenderer.invoke('get-access'),
+  setupAccess: (action, settings) => ipcRenderer.invoke('setup-access', action, settings),
   saveAccess: (settings, open) => ipcRenderer.invoke('save-access', settings, open),
   copySkillInstructions: () => ipcRenderer.invoke('copy-skill'),
   openDocument: identifier => ipcRenderer.invoke('open-document', identifier),

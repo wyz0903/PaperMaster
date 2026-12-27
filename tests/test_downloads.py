@@ -32,6 +32,57 @@ SECOND = {"title": "Second selected paper", "publication": "https://ieeexplore.i
 
 
 class DownloadTests(unittest.TestCase):
+    def test_publisher_identifiers_and_links_become_stable_article_addresses(self):
+        for value, url in (
+            ("10.1007/test-1", "https://link.springer.com/article/10.1007/test-1"),
+            ("10.1038/s1234", "https://www.nature.com/articles/s1234"),
+            ("10.1002/abc.1", "https://onlinelibrary.wiley.com/doi/10.1002/abc.1"),
+            ("10.1145/123.456", "https://dl.acm.org/doi/10.1145/123.456"),
+            ("10.1021/acs.test", "https://pubs.acs.org/doi/10.1021/acs.test"),
+            ("10.1080/1234.5", "https://www.tandfonline.com/doi/full/10.1080/1234.5"),
+            ("10.1177/1234", "https://journals.sagepub.com/doi/10.1177/1234"),
+            ("https://linkinghub.elsevier.com/retrieve/pii/S1234567890",
+             "https://www.sciencedirect.com/science/article/pii/S1234567890"),
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(download_papers.publisher_page(value), url)
+                self.assertEqual(download_papers.publisher_page(url), url)
+        for address in ("https://www.nature.com.invalid/articles/abc", "https://pubs.acs.org@evil.com/doi/10.1021/a",
+                        "https://dl.acm.org/doi/10.1145/%2e%2e/a", "https://link.springer.com:444/article/10.1007/a"):
+            self.assertIsNone(download_papers.publisher_page(address))
+
+    def test_publisher_access_errors_and_resumption_are_independent(self):
+        selected = [{"title": title, "doi": doi, "open_copies": []}
+                    for title, doi in (("First", "10.1007/test"), ("Second", "10.1002/abc"),
+                                       ("Third", "10.1145/123.456"), ("Fourth", "10.1007/example"))]
+        batch = download_papers.submit(selected)
+        addresses = [item["urls"][0] for item in batch["papers"]]
+        download_papers.decide(batch["batch"], "confirm")
+        self.step({"article": addresses[0], "error": "access"})
+        self.step({"article": addresses[1], "error": "HTTP 429"})
+        self.step({"article": addresses[2], "data": base64.b64encode(document("Third"))},
+                  {"article": addresses[2], "complete": True})
+        self.step()
+        self.assertEqual(download_papers.resume(batch["batch"])["completed"], 2)
+        settings = {"institution": "Example University", "entityId": "https://id.example.edu/shibboleth",
+                    "automaticSignIn": True}
+        with patch.object(collection.find_papers, "access", return_value=settings):
+            self.step({"article": addresses[0], "data": base64.b64encode(document("First"))},
+                      {"article": addresses[0], "complete": True}, institutional_sign_in=True)
+            self.assertEqual(self.events[-2]["entityId"], settings["entityId"])
+            self.step({"article": addresses[3], "data": base64.b64encode(document("Fourth"))},
+                      {"article": addresses[3], "complete": True}, institutional_sign_in=True)
+        final = download_papers.status(batch["batch"])["papers"]
+        self.assertEqual([item["status"] for item in final], ["imported", "failed", "imported", "imported"])
+        self.assertEqual(final[1]["errors"][0]["error"], "HTTP 429")
+        self.fetch.assert_not_called()
+
+    def test_sciencedirect_uses_the_crossref_article_identifier(self):
+        with patch.object(download_papers, "fetch_bytes", return_value=
+                          b'{"message":{"alternative-id":["S1234567890123456"]}}'):
+            item = download_papers.prepare({"title": "Sample", "doi": "10.1016/test", "open_copies": []}, set())
+        self.assertEqual(item["urls"], ["https://www.sciencedirect.com/science/article/pii/S1234567890123456"])
+
     def setUp(self):
         folder = self.enterContext(tempfile.TemporaryDirectory())
         self.root = Path(folder) / "library"
@@ -220,7 +271,7 @@ class DownloadTests(unittest.TestCase):
         self.assertFalse(list(self.root.rglob("*.pdf")))
 
     def test_reimport_reports_recycle_bin(self):
-        path = self.root.parent / "PaperMaster" / ("IEEE-" + "a" * 36 + ".pdf")
+        path = self.root.parent / "PaperMaster" / ("Paper-" + "a" * 36 + ".pdf")
         path.parent.mkdir()
         path.write_bytes(self.fetch.return_value)
         Library().trash(Library().import_pdf(path)["id"], "Test the recycle bin")

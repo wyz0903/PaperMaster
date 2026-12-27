@@ -8,7 +8,7 @@ import re
 import sqlite3
 import subprocess
 import sys
-from urllib.parse import parse_qs, quote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 import uuid
 
 if __package__:
@@ -19,13 +19,21 @@ else:
     from paper_network import fetch_bytes, public_host
 
 
+catalog = Path(__file__).with_name("platforms.json")
+if not catalog.is_file():
+    catalog = Path(__file__).resolve().parents[2] / "browser" / "extension" / "platforms.json"
+PLATFORMS = json.loads(catalog.read_text(encoding="utf-8"))
+IEEE = "ieeexplore.ieee.org"
+SCIENCE_DIRECT = "www.sciencedirect.com"
+
+
 def database():
     return Path(os.environ["LOCALAPPDATA"]) / "PaperMaster" / "downloads.sqlite3"
 
 
 def article_number(url):
     link = urlsplit(url)
-    if link.hostname != "ieeexplore.ieee.org":
+    if link.hostname != IEEE:
         return None
     match = re.fullmatch(r"/(?:abstract/)?document/([0-9]+)/?", link.path)
     if match:
@@ -33,6 +41,39 @@ def article_number(url):
     numbers = parse_qs(link.query).get("arnumber", [])
     if len(numbers) == 1 and re.fullmatch("[0-9]+", numbers[0]):
         return numbers[0]
+
+
+def publisher_page(address):
+    """Normalize article pages and direct file links to a stable publisher record."""
+    link = urlsplit(address)
+    host = link.hostname
+    if link.scheme:
+        if link.scheme not in ("http", "https") or link.netloc.lower() != host:
+            return None
+        path = unquote(link.path).rstrip("/")
+        if host in (SCIENCE_DIRECT, "linkinghub.elsevier.com"):
+            match = re.fullmatch(r"/(?:science/article/(?:abs/)?|retrieve/)pii/([a-zA-Z0-9]+)(?:/pdfft)?", path)
+            if match:
+                return f"https://{SCIENCE_DIRECT}/science/article/pii/{match[1]}"
+            return None
+        if host not in PLATFORMS or host == IEEE:
+            return None
+        if host == "www.nature.com":
+            match = re.fullmatch(r"/articles/([a-zA-Z0-9._-]+)", path)
+            if match:
+                return f"https://{host}/articles/{match[1].removesuffix('.pdf')}"
+            return None
+        match = re.fullmatch(r"/(?:article|content/pdf|doi(?:/abs|/full|/pdf|/pdfdirect|/epdf)?)/(10\..+)", path)
+        if not match:
+            return None
+        address = match[1].removesuffix(".pdf") if path.startswith("/content/pdf/") else match[1]
+    if not re.fullmatch(r"10\.\d{4,9}/[-a-zA-Z0-9_.();:/]+", address) or ".." in address:
+        return None
+    prefix, suffix = address.split("/", 1)
+    for domain, platform in PLATFORMS.items():
+        if (not host or domain == host) and prefix in platform.get("prefixes", []):
+            identifier = suffix if domain == "www.nature.com" else address
+            return "https://" + domain + platform["page"] + identifier
 
 
 def preprints(title, authors, stopped):
@@ -59,14 +100,16 @@ def prepare(item, stopped):
         raise ValueError("Include a title or a digital object identifier for each paper.")
     copies = item.get("open_copies")
     ranked = []
-    article = article_number(publication) or article_number(item.get("url", "")) or item.get("article")
+    landing = item.get("landing_page") or publication
+    article = article_number(landing) or article_number(item.get("url", "")) or item.get("article")
+    publisher = publisher_page(landing) or publisher_page(item.get("url", "")) or publisher_page(doi)
     article_version = item.get("article_version")
     if not article_version and (not item.get("url") or article_number(item["url"])):
         article_version = item.get("reported_version") or item.get("version_type")
     if article and not re.fullmatch("[0-9]+", str(article)):
         raise ValueError("Check the IEEE Xplore article number.")
     warnings = []
-    if not title or (copies is None and (not item.get("url") or article)):
+    if not title or (copies is None and not publisher and (not item.get("url") or article)):
         try:
             matches = find_papers.search(doi or title, stopped=stopped)
             for match in matches:
@@ -75,15 +118,23 @@ def prepare(item, stopped):
                     authors = authors or match.get("authors")
                     copies = match["open_copies"]
                     article = article or match.get("article")
+                    publisher = publisher or publisher_page(match.get("landing_page", ""))
                     article_version = article_version or match.get("article_version")
                     break
         except (ValueError, OSError) as error:
             warnings.append(str(error))
-    if doi.startswith("10.1109/") and not article:
+    if (doi.startswith("10.1109/") and not article) or (doi.startswith("10.1016/") and not publisher):
         try:
             data = json.loads(fetch_bytes("https://api.crossref.org/works/" + quote(doi), stopped=stopped))
             work = data["message"]
-            article = article_number(work.get("resource", {}).get("primary", {}).get("URL", ""))
+            resource = work.get("resource", {}).get("primary", {}).get("URL", "")
+            article = article_number(resource)
+            publisher = publisher_page(resource)
+            if doi.startswith("10.1016/") and not publisher:
+                for pii in work.get("alternative-id", []):
+                    if re.fullmatch(r"[A-Z][A-Z0-9]{15,18}", pii):
+                        publisher = f"https://{SCIENCE_DIRECT}/science/article/pii/{pii}"
+                        break
             title = title or next(iter(work.get("title", [])), "")
         except (ValueError, OSError, KeyError) as error:
             warnings.append(str(error))
@@ -106,6 +157,14 @@ def prepare(item, stopped):
             if str(article) == number:
                 article_version = article_version or version
             continue
+        if page := publisher_page(url):
+            ranked.append((find_papers.version_rank(version or "published"), page))
+            if page == publisher:
+                article_version = article_version or version
+            continue
+        if urlsplit(url).hostname in PLATFORMS:
+            warnings.append("Check the publisher article address.")
+            continue
         if url.startswith("https://arxiv.org/abs/"):
             url = url.replace("/abs/", "/pdf/", 1)
         elif copy.get("kind") != "file":
@@ -125,6 +184,8 @@ def prepare(item, stopped):
         # Check the publisher for its latest version before settling for a manuscript.
         rank = find_papers.version_rank(article_version or "published")
         ranked.append((rank, f"https://ieeexplore.ieee.org/document/{article}/"))
+    if publisher:
+        ranked.append((find_papers.version_rank(article_version or "published"), publisher))
     ranked.sort(key=lambda candidate: candidate[0])
     return {"title": title, "doi": doi, "article": str(article) if article else None,
             "urls": list(dict.fromkeys(url for _, url in ranked)), "warnings": warnings}
@@ -187,36 +248,34 @@ def decide(batch, action):
 
 
 def resume(batch):
-    """Resume the interrupted IEEE Xplore requests in the approving browser profile."""
+    """Resume interrupted requests in the approving browser profile."""
     current = status(batch)
     if current["state"] != "complete":
         raise ValueError("Only finished attempts can be resumed.")
-    pending, paused = [], []
-    sign_in = False
+    pending, sign_in = set(), set()
+    paused = []
     for index, paper in enumerate(current["papers"]):
         if paper.get("status") != "failed":
             continue
         for error in paper["errors"]:
-            if urlsplit(error["source"]).hostname != "ieeexplore.ieee.org":
+            domain = urlsplit(error["source"]).hostname
+            if domain not in PLATFORMS:
                 continue
             reason = error["error"]
             if reason.startswith("school ") or reason in ("access", "HTTP 401", "publisher verification"):
-                sign_in = True
-                pending.append(index)
+                sign_in.add(domain)
+                pending.add(index)
             elif reason == "Transfer failed (TimeoutError).":
-                pending.append(index)
-            elif reason == "IEEE Xplore paused for this batch.":
-                paused.append(index)
+                pending.add(index)
+            elif reason == PLATFORMS[domain]["name"] + " paused for this batch.":
+                paused.append((index, domain))
     if not pending:
-        raise ValueError("No interrupted IEEE Xplore requests to resume.")
+        raise ValueError("No interrupted publisher requests to resume.")
     with closing(sqlite3.connect(database(), timeout=60)) as db, db:
         saved, stopped = db.execute("SELECT results,stopped FROM batches WHERE id=?", (batch,)).fetchone()
         results, stopped = json.loads(saved), json.loads(stopped)
-        if sign_in:
-            stopped.remove("ieeexplore.ieee.org")
-            pending.extend(paused)
-        elif "ieeexplore.ieee.org" in stopped:
-            raise ValueError("IEEE Xplore paused for this batch.")
+        stopped = [domain for domain in stopped if domain not in sign_in]
+        pending.update(index for index, domain in paused if domain in sign_in)
         for index in pending:
             results[index] = None
         updated = db.execute("""UPDATE batches SET state=?,results=?,stopped=?

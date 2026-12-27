@@ -6,7 +6,7 @@ import sqlite3
 import struct
 import sys
 
-from browser.install import ORIGIN
+from browser.install import ORIGIN, install
 from skill.scripts import find_papers, school_login
 
 
@@ -15,7 +15,7 @@ def import_download(filename):
 
     path = Path(filename)
     if (not path.is_absolute() or path.drive.startswith("\\") or path.parent.name != "PaperMaster"
-            or not re.fullmatch(r"IEEE-[0-9a-f-]{36}\.pdf", path.name)
+            or not re.fullmatch(r"Paper-[0-9a-f-]{36}\.pdf", path.name)
             or path.resolve() != path or not path.is_file()):
         return {"status": "invalid_path"}
     with path.open("rb") as stream:
@@ -66,6 +66,13 @@ def send(response):
 
 
 def main():
+    if sys.argv[1:] in (["--install", "edge"], ["--install", "chrome"]):
+        install(sys.argv[2], Path(sys.executable).parent.parent)
+        return
+    if sys.argv[1:] == ["--save-school-account"]:
+        if not school_login.prompt_account():
+            sys.exit(2)
+        return
     if sys.argv[1:2] != [ORIGIN] or sys.stdin.isatty() or sys.stdout.isatty():
         return
     try:
