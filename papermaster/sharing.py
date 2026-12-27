@@ -10,7 +10,7 @@ import sqlite3
 import tempfile
 import zipfile
 
-from .library import doi_key, extract_pdf, now, strip_organization_fields, title_key, without_local_paths
+from .library import VERSION_TYPES, doi_key, extract_pdf, now, strip_organization_fields, title_key, without_local_paths
 
 FORMAT = "papermaster-share"
 VERSION = 3
@@ -22,7 +22,6 @@ PORTABLE_METADATA = {
 }
 LOCAL_KEYS = {"id", "document_id", "file_path", "import_provenance"}
 RESOLUTIONS = {"keep-local", "keep-both"}
-VERSION_TYPES = {"published", "accepted", "preprint", "unknown"}
 MANIFEST_LIMIT = 32 * 1024 * 1024
 DOCUMENT_LIMIT = 128 * 1024 * 1024
 PDF_LIMIT = 4 * 1024 * 1024 * 1024

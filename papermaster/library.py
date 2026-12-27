@@ -72,6 +72,9 @@ def extract_pdf(data, *, supplied=None):
             raise ValueError("Cannot read PDF. Check the file or obtain another copy.") from error
 
 
+VERSION_TYPES = {"published", "early access", "accepted", "preprint", "unknown"}
+
+
 def validate_fields(fields):
     for name in ("title", "doi", "venue", "abstract", "version_type"):
         if name in fields and not isinstance(fields[name], str):
@@ -84,7 +87,7 @@ def validate_fields(fields):
     year = fields.get("year")
     if year is not None and (type(year) is not int or not 1 <= year <= 9999):
         raise ValueError("Year must be an integer from 1 to 9999.")
-    if fields.get("version_type", "unknown") not in {"published", "accepted", "preprint", "unknown"}:
+    if fields.get("version_type", "unknown") not in VERSION_TYPES:
         raise ValueError("Invalid document version type.")
 
 
@@ -253,13 +256,32 @@ def record_columns(fields):
                     if name == "page_count" else f"d.{name}" for name in fields if name in RECORD_FIELDS)
 
 
-def document_filter(status, recent):
+def filter_text(value):
+    return " ".join(HAN_GAP.sub("", normalize(value)).split())
+
+
+def document_filter(status, recent, year_from, year_to, author, venue):
     condition, params = "d.status=?", [status]
     if recent is not None:
         if type(recent) is not int or recent < 1:
             raise ValueError("Recent imports require a positive number of days.")
         condition += " AND julianday(d.created_at) >= julianday(?) - ?"
         params.extend([now(), recent])
+    for year, comparison in ((year_from, ">="), (year_to, "<=")):
+        if year is not None:
+            if type(year) is not int or not 1 <= year <= 9999:
+                raise ValueError("Publication years must be integers from 1 to 9999.")
+            condition += f" AND d.year {comparison} ?"
+            params.append(year)
+    if year_from and year_to and year_from > year_to:
+        raise ValueError("The first publication year must not exceed the last.")
+    if author.strip():
+        condition += """ AND d.id IN (SELECT a.id FROM documents a, json_each(a.authors) person
+            WHERE instr(filter_text(person.value), ?))"""
+        params.append(filter_text(author))
+    if venue.strip():
+        condition += " AND d.id IN (SELECT id FROM documents WHERE instr(filter_text(venue), ?))"
+        params.append(filter_text(venue))
     return condition, params
 
 
@@ -338,6 +360,7 @@ class Library:
         else:
             db = sqlite3.connect(self.database, timeout=30)
         db.row_factory = sqlite3.Row
+        db.create_function("filter_text", 1, filter_text, deterministic=True)
         db.execute("PRAGMA foreign_keys=ON")
         if not self.read_only:
             db.execute("PRAGMA journal_mode=WAL")
@@ -451,9 +474,9 @@ class Library:
             return {"library": str(self.root), **counts}
 
     def list(self, status="active", limit=100, offset=0, *, fields=None, ids_only=False,
-             recent=None):
+             recent=None, year_from=None, year_to=None, author="", venue=""):
         selected = select_fields(fields, LIST_FIELDS, ids_only)
-        condition, params = document_filter(status, recent)
+        condition, params = document_filter(status, recent, year_from, year_to, author, venue)
         limit = max(1, min(int(limit), 2000))
         if offset < 0:
             raise ValueError("Offset must be nonnegative.")
@@ -471,15 +494,17 @@ class Library:
         return retrieve(self, query, **options)
 
     def search(self, query="", scope="all", limit=30, offset=0, *, fields=None, ids_only=False,
-               recent=None, phrase=False, field=None, status="active"):
+               recent=None, phrase=False, field=None, status="active",
+               year_from=None, year_to=None, author="", venue=""):
         if scope not in {"all", "metadata", "fulltext"}:
             raise ValueError("Scope must be all, metadata or fulltext.")
         if not query:
-            return self.list(status, limit, offset, fields=fields, ids_only=ids_only, recent=recent)
+            return self.list(status, limit, offset, fields=fields, ids_only=ids_only, recent=recent,
+                             year_from=year_from, year_to=year_to, author=author, venue=venue)
         selected = select_fields(fields, SEARCH_FIELDS, ids_only, MATCH_FIELDS + ("evidence_id",))
         if field is not None and field not in SEARCH_COLUMNS:
             raise ValueError("Search field must be title, authors, doi, venue, or abstract.")
-        condition, params = document_filter(status, recent)
+        condition, params = document_filter(status, recent, year_from, year_to, author, venue)
         if offset < 0:
             raise ValueError("Offset must be nonnegative.")
         needle = tokens(query)

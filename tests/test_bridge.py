@@ -52,6 +52,25 @@ class BridgeIntegrationTests(unittest.TestCase):
         self.assertEqual(replies[1]["result"]["results"], [{"id": "fixture", "page": 1}])
         self.assertEqual(replies[2]["result"]["results"], ["fixture"])
 
+    def test_publication_filters_apply_to_browsing_metadata_full_text_and_selection(self):
+        for key, year in (("past", 2018), ("first", 2019), ("last", 2021), ("future", 2022)):
+            self.library.add({"id": key, "title": "Energy control", "year": year,
+                              "authors": ["Wang", "张 三"], "venue": "Ｒobotics  Letters"}, ["energy tank"])
+        filters = {"author": "张三", "venue": "robotics letters", "year_from": 2019,
+                   "year_to": 2021, "recent": 7, "ids_only": True}
+        replies = self.run_connection([
+            {"id": 1, "operation": "search", "arguments": filters},
+            {"id": 2, "operation": "search", "arguments": {**filters, "query": "control", "field": "title"}},
+            {"id": 3, "operation": "search", "arguments": {**filters, "query": "tank", "scope": "fulltext"}},
+            {"id": 4, "operation": "search", "arguments": {**filters, "query": "energy", "limit": 1}},
+            {"id": 5, "operation": "search", "arguments": {**filters, "year_to": 2018}},
+        ], executable=os.environ.get("PAPERMASTER_TEST_EXECUTABLE"))
+        for reply in replies[:3]:
+            self.assertCountEqual(reply["result"]["results"], ["first", "last"])
+        self.assertEqual(replies[3]["result"]["total"], 2)
+        self.assertEqual(replies[3]["result"]["next_offset"], 1)
+        self.assertIn("first publication year", replies[4]["error"])
+
     def test_requests_preserve_correlation_unicode_and_embedded_newlines(self):
         replies = self.run_connection([
             {"id": "metadata", "operation": "get", "arguments": {"identifier": "fixture"}},

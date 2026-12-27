@@ -9,7 +9,7 @@ from .library import LOCAL_PATH, title_key
 
 HAN = r"[\u3400-\u9fff]"
 YEAR = r"\b((?:19|20)\d{2})(?!\d)"
-MEMBERSHIP = re.compile(r"(?i)(?:^|[, ]+)(?:(?:Life |Senior |Student |Graduate Student |Associate )?"
+MEMBERSHIP = re.compile(r"(?i)(?:^|[, ]+)(?:Life )?(?:(?:Senior |Student |Graduate Student |Associate )?"
                         r"Member|Fellow),? IEEE\b")
 DIGITS = {"sup": str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹"), "sub": str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉")}
 AFFILIATION = re.compile(
@@ -279,6 +279,13 @@ def extract_fields(rows, height, raw, properties, xml, number, supplied):
 
     embedded = embedded_title(properties.get("title") or next(iter(data.get("title", [])), ""), page)
     venue, year = issue(rows)
+    identifiers = {match[1].lower() for *_, line in rows
+                   if (match := re.fullmatch(r"(?i)Digital Object Identifier\s*:?\s*(10\.\d{4,9}/[-._;()/:a-z0-9]+[a-z0-9])", line))}
+    if len(identifiers) == 1:
+        put("doi", identifiers.pop(), "identifier_label")
+        if (year and venue.upper().startswith(("IEEE ", "IEEE/ASME ")) and re.search(r"(?i)\bvol\. \d+, no\. \d+", raw[:400])
+                and not re.search(r"(?i)author.s? accepted manuscript|accepted for (?:future )?publication|preprint", raw[:500])):
+            put("version_type", "published", "issue_heading")
     journal = data.get("publicationName", "")
     title, lines = heading(rows, height, embedded, journal or venue)
     if embedded and not (title_key(embedded) in title_key(title) and len(title) > len(embedded) * 1.15):

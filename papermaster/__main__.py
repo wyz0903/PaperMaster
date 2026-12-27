@@ -37,6 +37,10 @@ def parser():
     search.add_argument("--field", choices=SEARCH_COLUMNS, help="Require the query in one bibliographic field")
     search.add_argument("--offset", type=int, default=0)
     search.add_argument("--recent", type=int, metavar="DAYS", help="Maximum days since import")
+    search.add_argument("--year-from", type=int, help="Earliest publication year, inclusive")
+    search.add_argument("--year-to", type=int, help="Latest publication year, inclusive")
+    search.add_argument("--author", default="", help="Part of one author's name")
+    search.add_argument("--venue", default="", help="Part of a journal or conference name")
     output = search.add_mutually_exclusive_group()
     output.add_argument("--fields", help="Return id and selected fields " + ",".join(RECORD_FIELDS + MATCH_FIELDS + ("evidence_id",)))
     output.add_argument("--ids-only", action="store_true", help="Return identifiers as strings")
@@ -183,6 +187,8 @@ def main():
         elif command == "search":
             value = library.search(args.query, args.scope, args.limit, args.offset, fields=args.fields,
                                    ids_only=args.ids_only, recent=args.recent,
+                                   year_from=args.year_from, year_to=args.year_to,
+                                   author=args.author, venue=args.venue,
                                    phrase=args.phrase, field=args.field, status=args.status)
         elif command == "show":
             if len(args.ids) == 1:

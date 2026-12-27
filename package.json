@@ -1,7 +1,7 @@
 {
   "name": "papermaster",
   "productName": "PaperMaster",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "An agent-oriented literature database",
   "author": "PaperMaster",
   "license": "MIT",
@@ -31,6 +31,11 @@
       {
         "from": "build/backend/papermaster-agent",
         "to": "papermaster-agent"
+      },
+      {
+        "from": "build/browser/dist",
+        "to": "browser",
+        "filter": ["PaperMasterBrowser/**/*", "extension/*.js", "extension/manifest.json", "install.py"]
       },
       {
         "from": "dist/papermaster.skill",

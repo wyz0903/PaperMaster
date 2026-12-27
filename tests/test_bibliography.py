@@ -127,6 +127,29 @@ class BibliographyTests(unittest.TestCase):
             self.assertEqual(record["authors"], ["Lara Hall", "Anna Wu", "Martin Grüber"])
             self.assertEqual(record["metadata_evidence"]["authors"]["source"], "page_byline")
 
+    def test_membership_line_before_the_last_author_and_labeled_identifier(self):
+        suffix = secrets.randbelow(9000000) + 1000000
+        doi = f"10.1109/TMECH.2024.{suffix}"
+        with pymupdf.open() as pdf:
+            page = pdf.new_page()
+            page.insert_text((36, 40), "IEEE/ASME TRANSACTIONS ON MECHATRONICS, VOL. 30, NO. 2, APRIL 2025")
+            page.insert_text((36, 90), "Control of Elastic Couplings", fontsize=19)
+            page.insert_text((36, 130), "Alex Chen, Member, IEEE, Jane Park\n, Life Fellow, IEEE,\nand May J. Hall")
+            page.insert_text((36, 200), "Abstract: Test data.\nAnother citation: 10.1109/EXAMPLE.2024.1111111")
+            page.insert_text((36, 700), "Digital Object Identifier " + doi)
+            data = pdf.tobytes()
+            page.insert_text((36, 720), "Digital Object Identifier 10.1109/OTHER.2021.1234567")
+            _, ambiguous = extract_pdf(pdf.tobytes(), supplied={})
+        _, fields = extract_pdf(data, supplied={})
+        self.assertEqual(fields["authors"], ["Alex Chen", "Jane Park", "May J. Hall"])
+        self.assertEqual(fields["doi"], doi.lower())
+        self.assertEqual(fields["version_type"], "published")
+        self.assertNotIn("doi", ambiguous)
+        self.assertNotIn("version_type", ambiguous)
+        _, supplied = extract_pdf(data, supplied={"doi": "10.1234/manual", "version_type": "accepted"})
+        self.assertNotIn("doi", supplied)
+        self.assertNotIn("version_type", supplied)
+
     def test_preprint_version_and_keyword_search_preserve_manual_fields(self):
         path = self.root / "article.pdf"
         with pymupdf.open() as pdf:

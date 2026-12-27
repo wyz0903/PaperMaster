@@ -69,6 +69,18 @@ class CliTests(unittest.TestCase):
         path.write_text(json.dumps(value), encoding="utf-8")
         return path
 
+    def test_publication_filters_work_without_search_terms(self):
+        library = Library(self.root)
+        library.add({"id": "a", "title": "Research", "year": 2022, "authors": ["M. Ho", "John Liu"],
+                     "venue": "Sensors 100%"})
+        library.add({"id": "b", "title": "Other", "authors": ["M. Ho", "John Liu"], "venue": "Sensors 100%"})
+        result = self.run_cli("search", "--author", "liu", "--year-from", "2022", "--year-to", "2022",
+                              "--venue", "sensors 100%", "--ids-only")
+        self.assertEqual(json.loads(result.stdout)["results"], ["a"])
+        for field, value in (("--author", "Ho John"), ("--venue", "100_"), ("--year-to", "2021")):
+            self.assertEqual(json.loads(self.run_cli("search", field, value).stdout)["total"], 0)
+        self.run_cli("search", "--year-from", "0", expected=1)
+
     def test_import_validation_and_revisioned_management(self):
         source = self.create_pdf("study.pdf", "Original research evidence")
         for field in ("categories", "tags", "collections", "projects"):

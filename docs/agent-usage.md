@@ -1,4 +1,4 @@
-# PaperMaster 1.6.0 command reference
+# PaperMaster 1.7.0 command reference
 
 Check `papermaster --version` and select the library with `--library DIRECTORY` before the command, `PAPERMASTER_LIBRARY` or the default directory `%USERPROFILE%\PaperMasterLibrary`. Back up schema 5 before opening it for writing. The desktop and `papermaster library status` upgrade it to schema 6. PowerShell can use `& $env:PAPERMASTER_EXE`. Keep leading zeros in document identifiers.
 
@@ -15,6 +15,7 @@ Check `papermaster --version` and select the library with `--library DIRECTORY` 
 | Original image of a table, figure or equation | `view ID --region REGION_ID` |
 | Known terms | `search "terms" --scope fulltext --phrase` |
 | Current catalog | `search --recent 7 --ids-only` |
+| Publication years, author and venue | `search --year-from 2020 --year-to 2025 --author Chen --venue Robotics` |
 | Bibliographic fields | `show ID... --fields title,authors,year,doi,revision` |
 
 Use the original question with `retrieve`. Add `--problem`, `--mechanism` or `--constraints` for known aspects. Use `--keywords` for distinctive technical terms. Retain required tolerances. The local index ranks bibliographic fields and original passages. A query can return up to ten papers within 16,000 response bytes. The first two papers can include up to three excerpts each. Later papers receive one shorter preview each. Repeat `--paper` to retrieve up to three excerpts for each selected paper. Use `--evidence 0` for paper discovery alone. With `--paper`, use `--require` for a case-insensitive literal condition after whitespace normalization.
@@ -23,7 +24,7 @@ Open a hit with `read ID --block BLOCK_ID` using its `block_id`. The excerpt can
 
 Read up to 20 consecutive physical pages. Page numbering starts at one. Reading, exact search, literal conditions and passage retrieval use the same stored page. The `text_source` field identifies embedded text in file order, optical character recognition or a verified correction. An `evidence_id` such as `0719:page:6` identifies a physical page. Inspect the file for layout, symbols and pages with little text. Use `show ID --fields file_path` to locate it.
 
-Omit the search query to browse. Use `--status trashed` for the recycle bin. Search matches all terms or an ordered `--phrase`. Choose `--scope all|metadata|fulltext` or require a field with `--field title|authors|doi|venue|abstract`. The year is available as an output field. Search accepts `--recent DAYS`, `--limit`, `--offset` and either `--fields NAMES` or `--ids-only`. Continue at `next_offset`. A search hit identifies its origin through `match_source`.
+Omit the search query to browse. Use `--status trashed` for the recycle bin. Search matches all terms or an ordered `--phrase`. Choose `--scope all|metadata|fulltext` or require a field with `--field title|authors|doi|venue|abstract`. Combine inclusive year bounds, part of one author's name, part of a venue name and `--recent DAYS` with or without a query. Check `search --help` for the available filters. Use `--limit`, `--offset` and either `--fields NAMES` or `--ids-only`. Continue at `next_offset`. A search hit identifies its origin through `match_source`.
 
 ## Inspect original evidence
 
@@ -51,6 +52,12 @@ Import recognizes identical file content and preserves the existing catalog fiel
 
 ### Verify and correct an import
 
+Run `python scripts/verify_papers.py ID...` from the installed skill directory for online checks. The helper reads the selected records with the configured PaperMaster executable. It sends each digital object identifier to Crossref or, for arXiv identifiers, DataCite. If an identifier is missing, it searches Crossref using the title. Use it for public records only. Pass `--library DIRECTORY` to check another library.
+
+The default report shows the public reference, missing fields, unavailable data and local conflicts. A print year takes precedence over an online year for an issue citation. Confirm an Early Access date against the copy in hand. Review title-only matches, incomplete author lists and alternative versions against the original. A title match alone cannot authorize a correction.
+
+Use `--apply-missing` to fill empty author, year or venue fields on unedited final journal articles with a volume or issue, matching normalized title and identifier, complete registration data and no field conflicts. Each write uses the revision read before lookup. Follow the procedure below for other corrections.
+
 1. Check each returned identifier with `show ID --fields title,authors,year,venue,doi,abstract,revision`. Check reused records before proposing a change.
 2. Inspect the article heading with `read ID --first 1` or `view ID --page 1`. Follow a cover sheet to the next page. Verify the full byline in printed order, the journal or conference and its issue year. Distinguish the online publication date, issue date and preprint version date. Leave unresolved conflicts for review.
 3. For a verified correction, write only changed fields to a file, for example `{"year":2025,"venue":"Journal of Measurement"}`. Run `update ID --changes FILE.json --revision REV` with the revision from step 1. On a revision conflict, read the latest record and compare the changes before retrying.
@@ -60,7 +67,7 @@ New imports use the article heading, embedded publication information, issue hea
 
 For a new PDF, omit `abstract` to let PaperMaster populate it from a labeled source span on the first three physical pages. The import snapshot records the source page and offsets under `metadata.abstract_source`. A supplied abstract takes precedence in the catalog. Check `outline ID` for the exact source text. Reading an existing paper or importing identical content preserves its catalog record.
 
-Bibliographic fields include `title`, `authors` (a list), `year`, `doi`, `venue`, `abstract` and `version_type` (published, accepted, preprint or unknown). Import also accepts `keywords` (a list), `source_urls` and `metadata_evidence`. Use publication links and physical page numbers for provenance. External import paths are discarded. To edit the import snapshot, supply its complete `metadata` object with the identifier and library-relative file location unchanged.
+Bibliographic fields include `title`, `authors` (a list), `year`, `doi`, `venue`, `abstract` and `version_type` (`published`, `early access`, `accepted`, `preprint` or `unknown`). Import also accepts `keywords` (a list), `source_urls` and `metadata_evidence`. Use publication links and physical page numbers for provenance. External import paths are discarded. To edit the import snapshot, supply its complete `metadata` object with the identifier and library-relative file location unchanged.
 
 Run `library index --rebuild` to include Chinese phrases split by spaces or a line break in previously indexed pages. Rebuilding the search indexes preserves the original page text and catalog fields.
 

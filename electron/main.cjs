@@ -4,6 +4,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { Backend } = require('./backend.cjs');
+const { accessSettings, openIeeeXplore } = require('./access.cjs');
 const { DEFAULT_REPOSITORY, checkForUpdates, downloadAndVerifyAsset, isAllowedGitHubUrl } = require('./updates.cjs');
 
 app.commandLine.appendSwitch('lang', 'zh-CN');
@@ -16,23 +17,17 @@ function prefsPath() {
   return path.join(app.getPath('userData'), 'preferences.json');
 }
 
-function loadThemePref() {
+function loadPreferences() {
   try {
-    const raw = JSON.parse(readFileSync(prefsPath(), 'utf8'));
-    if (raw && VALID_THEMES.has(raw.theme)) return raw.theme;
+    return JSON.parse(readFileSync(prefsPath(), 'utf8')) || {};
   } catch {}
-  return 'system';
+  return {};
 }
 
-function saveThemePref(next) {
-  try {
-    const file = prefsPath();
-    mkdirSync(path.dirname(file), { recursive: true });
-    let data = {};
-    try { data = JSON.parse(readFileSync(file, 'utf8')) || {}; } catch {}
-    data.theme = next;
-    writeFileSync(file, JSON.stringify(data, null, 2), 'utf8');
-  } catch {}
+function savePreferences(changes) {
+  const file = prefsPath();
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify({ ...loadPreferences(), ...changes }, null, 2), 'utf8');
 }
 
 function resolveTheme(pref = themePref) {
@@ -57,7 +52,7 @@ function setThemePreference(next) {
   const pref = VALID_THEMES.has(next) ? next : 'system';
   themePref = pref;
   nativeTheme.themeSource = pref;
-  saveThemePref(pref);
+  savePreferences({ theme: pref });
   broadcastTheme();
   return currentThemeState();
 }
@@ -113,8 +108,8 @@ function agentSkillInfo() {
     '',
     '核对版本和文献库目录。若已有 papermaster 命令，确认它指向上述程序。',
     '',
-    '如用户希望调研时同时检索学术网站和本机文献库，在 Codex 的 ~/.codex/AGENTS.md 或 Claude Code 的 ~/.claude/CLAUDE.md 中添加或更新以下 PaperMaster 规则，保留其他指令。',
-    'Respect source restrictions. For literature reviews, related work, novelty checks, and finding research evidence or citations, use the papermaster skill for local evidence and independently search scholarly sources online. Start online for new papers.',
+    '如用户希望在学术文献任务中使用 PaperMaster，在 Codex 的 ~/.codex/AGENTS.md 或 Claude Code 的 ~/.claude/CLAUDE.md 中添加或更新以下规则，保留其他指令。',
+    'Use $papermaster only for academic tasks requiring scholarly literature or management of a research literature library. Skip paper searches for unrelated tasks. Respect source restrictions. For scholarly literature reviews, related work, research novelty checks and academic citation searches, check local evidence and independently search scholarly sources online. Start online for new papers.',
     '',
     '重新启动客户端，在新会话中用“变阻抗控制最近有哪些研究进展？”检查智能体是否检索了学术网站和本机文献库。',
   ].join('\n');
@@ -302,7 +297,19 @@ async function initialize() {
     return setThemePreference(preference);
   });
 
-  themePref = loadThemePref();
+  ipcMain.handle('get-access', event => {
+    validateSender(event);
+    return loadPreferences().access || { browser: 'edge', institution: '' };
+  });
+  ipcMain.handle('save-access', async (event, settings, open) => {
+    validateSender(event);
+    const access = accessSettings(settings);
+    savePreferences({ access });
+    if (open) await openIeeeXplore(access.browser);
+  });
+
+  const { theme } = loadPreferences();
+  themePref = VALID_THEMES.has(theme) ? theme : 'system';
   nativeTheme.themeSource = themePref;
   nativeTheme.on('updated', broadcastTheme);
   const initialTheme = resolveTheme(themePref);
@@ -349,6 +356,7 @@ async function initialize() {
       { role: 'toggleDevTools', label: '开发者工具' },
     ] },
     { label: '帮助', submenu: [
+      { label: '学校访问…', click: () => window.webContents.send('shortcut', 'access') },
       { label: '智能体技能…', click: () => window.webContents.send('shortcut', 'agent-skill') },
       { type: 'separator' },
       { label: '检查更新…', click: () => window.webContents.send('shortcut', 'check-update') },

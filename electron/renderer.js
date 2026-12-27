@@ -1,6 +1,8 @@
 const api = window.papermaster;
 const $ = id => document.getElementById(id);
-const defaultFilters = () => ({ recent: '', 'query-mode': 'literal', 'search-field': '' });
+const defaultFilters = () => ({
+  year_from: '', year_to: '', author: '', venue: '', recent: '', 'query-mode': 'literal', 'search-field': '',
+});
 const state = {
   batch: false, filters: defaultFilters(), offset: 0, next: null, selected: null, readerClosed: false,
   load: 0, sequence: 0, scope: 'all', submittedQuestion: '', checked: new Set(),
@@ -10,7 +12,7 @@ let updateBusy = false;
 let cachedUpdate = null;
 const pageSize = 100;
 const compact = matchMedia('(max-width: 919px)');
-const versionNames = { published: '正式出版版', accepted: '录用稿', preprint: '预印本', unknown: '未确认' };
+const versionNames = { published: '正式出版版', 'published version': '正式出版版', 'early access': '在线优先版', accepted: '录用稿', preprint: '预印本', unknown: '未确认' };
 let searchTimer;
 
 function formatNumber(value) {
@@ -79,24 +81,41 @@ function renderScope() {
   }[state.scope];
   $('ask').hidden = !question;
   $('filter').hidden = $('recent-view').hidden = $('filter-divider').hidden = question;
+  $('term-filters').hidden = !$('query').value.trim();
   $('search-field').closest('label').hidden = state.scope === 'fulltext';
   $('recent-view').setAttribute('aria-pressed', String(state.filters.recent === '7'));
   $('clear-query').hidden = !$('query').value;
   $('shortcut').hidden = question || !!$('query').value;
   const chips = $('applied-filters');
+  const defaults = defaultFilters();
   chips.replaceChildren();
-  for (const [id, value] of Object.entries(state.filters)) {
-    if (!value || value === 'literal' || (id === 'recent' && value === '7')) continue;
-    const label = $(id).querySelector('option[value="' + value + '"]').textContent;
-    const button = element('button', label + ' ×', 'button quiet');
+  function addFilter(label, ...ids) {
+    const button = element('button', undefined, 'button quiet');
+    button.append(element('span', label), '×');
+    button.title = label;
     button.setAttribute('aria-label', '移除筛选条件 ' + label);
     button.onclick = () => {
-      state.filters[id] = id === 'query-mode' ? 'literal' : '';
+      for (const id of ids) state.filters[id] = defaults[id];
       searchNow();
     };
     chips.append(button);
   }
+  const { year_from: start, year_to: end, author, venue, recent } = state.filters;
+  if (start || end) {
+    const range = start && end ? (start === end ? start : start + '–' + end) + ' 年'
+      : start ? start + ' 年起' : '截至 ' + end + ' 年';
+    addFilter(range, 'year_from', 'year_to');
+  }
+  if (author) addFilter('作者 · ' + author, 'author');
+  if (venue) addFilter('出版来源 · ' + venue, 'venue');
+  for (const id of ['recent', 'search-field', 'query-mode']) {
+    if (state.filters[id] === defaults[id] || (id === 'recent' && recent === '7')) continue;
+    if (id !== 'recent' && $('term-filters').hidden) continue;
+    const label = $(id).querySelector('option[value="' + state.filters[id] + '"]').textContent;
+    addFilter(id === 'search-field' ? '检索范围 · ' + label : id === 'recent' ? label + '入库' : label, id);
+  }
   chips.hidden = !chips.childElementCount;
+  $('filter').classList.toggle('has-filters', !chips.hidden || !!recent);
 }
 
 const fieldNames = {
@@ -170,6 +189,9 @@ function catalogOptions() {
   const query = $('query').value.trim();
   const options = {
     recent: Number(state.filters.recent) || null,
+    year_from: Number(state.filters.year_from) || null,
+    year_to: Number(state.filters.year_to) || null,
+    author: state.filters.author, venue: state.filters.venue,
   };
   if (query) Object.assign(options, {
     query, scope: state.scope, field: state.filters['search-field'] || null,
@@ -375,6 +397,33 @@ async function importShared() {
   }
   status(parts.length ? `共享包处理完成：${parts.join('，')}。` : '共享包没有需要导入的内容。', result.errors > 0);
 }
+
+async function openAccessDialog() {
+  const access = await api.getAccess();
+  $('access-browser').value = access.browser;
+  $('institution').value = access.institution;
+  $('automatic-login').checked = access.automaticSignIn === true;
+  $('access-browser').setCustomValidity('');
+  $('access-dialog').showModal();
+}
+
+$('access').onclick = () => run(openAccessDialog);
+$('access-cancel').onclick = () => $('access-dialog').close();
+$('access-form').oninput = () => $('access-browser').setCustomValidity('');
+$('access-form').onsubmit = async event => {
+  event.preventDefault();
+  const open = event.submitter === $('access-open');
+  const settings = { browser: $('access-browser').value, institution: $('institution').value,
+    automaticSignIn: $('automatic-login').checked };
+  try {
+    await api.saveAccess(settings, open);
+    $('access-dialog').close();
+    status(open ? '已在所选浏览器中打开 IEEE Xplore。' : '学校访问设置已保存。');
+  } catch (error) {
+    $('access-browser').setCustomValidity(error.message.replace(/^.*Error: /, ''));
+    $('access-browser').reportValidity();
+  }
+};
 
 async function openSkillDialog() {
   const info = await api.agentSkill();
@@ -597,7 +646,8 @@ async function refresh(mode = 'reload') {
     state.offset = 0;
     return refresh('search');
   }
-  $('view-title').textContent = query ? (question ? '科研问题检索' : '检索结果') : recent ? '最近入库' : '全部文献';
+  $('view-title').textContent = query ? (question ? '科研问题检索' : '检索结果')
+    : !$('applied-filters').hidden ? '筛选结果' : recent ? '最近入库' : '全部文献';
   $('result-count').textContent = formatNumber(response.total) + ' 篇';
   $('result-count').title = query ? '按相关性排序' : recent ? '按入库时间排序' : '按文献编号排序';
   $('ascending').hidden = !!(query || recent);
@@ -613,7 +663,7 @@ async function refresh(mode = 'reload') {
   if ($('documents').rows.length) $('documents').rows[0].tabIndex = 0;
   if (catalogOnly) document.querySelector('.table-container').scrollTop = 0;
   highlight($('documents'), 'catalog');
-  const emptyLibrary = !state.counts.active_documents && !query && !recent;
+  const emptyLibrary = !state.counts.active_documents && !query && !recent && $('applied-filters').hidden;
   $('empty').hidden = !!response.results.length;
   $('documents').closest('table').hidden = !response.results.length;
   $('empty').querySelector('h3').textContent = emptyLibrary ? '导入第一篇文献' : '没有匹配的文献';
@@ -862,7 +912,7 @@ $('check-update').onclick = () => run(checkUpdateManual);
 $('library-info').onclick = () => $('library-dialog').showModal();
 $('dismiss').onclick = () => { $('notification').hidden = true; };
 document.addEventListener('click', event => {
-  if (event.target.closest('[popover] button')) event.target.closest('[popover]').hidePopover();
+  event.target.closest('.menu button')?.closest('[popover]').hidePopover();
 });
 document.addEventListener('keydown', event => {
   if (document.querySelector('dialog[open]') || event.isComposing) return;
@@ -1025,15 +1075,26 @@ $('query').addEventListener('keydown', event => {
 });
 $('filters').addEventListener('beforetoggle', event => {
   if (event.newState === 'open') {
+    $('year_to').setCustomValidity('');
+    $('term-filters').hidden = !$('query').value.trim();
     for (const [id, value] of Object.entries(state.filters)) $(id).value = value;
   }
 });
-$('apply-filters').onclick = () => {
-  for (const id of Object.keys(state.filters)) state.filters[id] = $(id).value;
+$('filters').oninput = () => $('year_to').setCustomValidity('');
+$('filters').onsubmit = event => {
+  event.preventDefault();
+  if ($('year_from').valueAsNumber > $('year_to').valueAsNumber) {
+    $('year_to').setCustomValidity('结束年份不能早于起始年份。');
+    $('year_to').reportValidity();
+    return;
+  }
+  for (const id of Object.keys(state.filters)) state.filters[id] = $(id).value.trim();
+  $('filters').hidePopover();
   searchNow();
 };
 $('reset-filters').onclick = () => {
   state.filters = defaultFilters();
+  $('filters').hidePopover();
   searchNow();
 };
 $('recent-view').onclick = () => {
@@ -1112,6 +1173,7 @@ api.onShortcut(action => {
   else if (action === 'export-share') run(exportSelection);
   else if (action === 'export-all') run(exportAll);
   else if (action === 'agent-skill') run(openSkillDialog);
+  else if (action === 'access') run(openAccessDialog);
   else if (action === 'check-update') run(checkUpdateManual);
   else run(refresh);
 });

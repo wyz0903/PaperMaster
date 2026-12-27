@@ -44,6 +44,15 @@ class ShareExportTests(unittest.TestCase):
         self.library.add(record, [text], file_sha256=fingerprint)
         return path, fingerprint
 
+    def test_early_access_version_survives_sharing(self):
+        self.add_document("0001", "Online article", "Original evidence")
+        self.library.update("0001", {"version_type": "early access"}, 1)
+        bundle = self.root / "online.papermaster"
+        self.library.export_bundle(["0001"], bundle)
+        destination = Library(self.root / "other")
+        destination.import_bundle(bundle)
+        self.assertEqual(destination.list()["results"][0]["version_type"], "early access")
+
     def test_export_bundle_layout_and_sanitization(self):
         path, fingerprint = self.add_document("0001", "Shared study", "Original evidence")
         output = self.root / "shared.papermaster"

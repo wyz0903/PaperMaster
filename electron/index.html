@@ -130,6 +130,7 @@
     <button id="share-import"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11M7 9l5 5 5-5M4 13 2 15v4a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-4l-2-2"/></svg>导入共享包</button>
     <button id="share-all"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/></svg>导出全库共享包</button>
     <hr>
+    <button id="access"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9l10-6 10 6H2Zm3 3v6m5-6v6m4-6v6m5-6v6M2 21h20"/></svg>学校访问</button>
     <button id="agent-skill"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 2 12l6 8M16 4l6 8-6 8M14 4l-4 16"/></svg>智能体技能</button>
     <button id="library-info"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h4v18H3zM10 3h4v18h-4zM17 4l4 16"/></svg>文献库信息</button>
     <button id="check-update"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>检查更新</button>
@@ -145,24 +146,34 @@
     <button id="export"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>导出引用</button>
     <button id="reveal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 10h18"/></svg>在文件夹中显示</button>
   </div>
-  <div id="filters" popover>
+  <form id="filters" popover autocomplete="off">
+    <div class="year-range" role="group" aria-labelledby="year-label">
+      <span id="year-label">发表年份</span>
+      <input type="number" min="1" max="9999" id="year_from" placeholder="起始年" aria-label="起始年份" autofocus>
+      <span>至</span>
+      <input type="number" min="1" max="9999" id="year_to" placeholder="结束年" aria-label="结束年份">
+    </div>
+    <label>作者<input id="author" type="text" placeholder="输入姓名或部分姓名"></label>
+    <label>出版来源<input id="venue" type="text" placeholder="期刊或会议名称"></label>
     <label>入库时间
       <select id="recent">
         <option value="">不限时间</option><option value="1">近 24 小时</option><option value="7">近 7 天</option>
         <option value="30">近 30 天</option><option value="90">近 90 天</option>
       </select>
     </label>
-    <label>书目字段
-      <select id="search-field">
-        <option value="">不限字段</option><option value="title">题名</option><option value="authors">作者</option>
-        <option value="venue">出版来源</option><option value="doi">数字对象标识符（DOI）</option><option value="abstract">摘要</option>
-      </select>
-    </label>
-    <label>匹配方式
-      <select id="query-mode"><option value="literal">按词匹配</option><option value="phrase">连续短语</option></select>
-    </label>
-    <div><button id="reset-filters" class="button quiet">重置筛选</button><button id="apply-filters" class="button primary">应用</button></div>
-  </div>
+    <div id="term-filters" hidden>
+      <label>检索词范围
+        <select id="search-field">
+          <option value="">不限字段</option><option value="title">题名</option><option value="authors">作者</option>
+          <option value="venue">出版来源</option><option value="doi">数字对象标识符（DOI）</option><option value="abstract">摘要</option>
+        </select>
+      </label>
+      <label>匹配方式
+        <select id="query-mode"><option value="literal">按词匹配</option><option value="phrase">连续短语</option></select>
+      </label>
+    </div>
+    <footer><button type="button" id="reset-filters" class="button quiet">清空筛选</button><button type="submit" id="apply-filters" class="button primary">应用筛选</button></footer>
+  </form>
 
   <dialog id="library-dialog" class="share-dialog" aria-labelledby="library-title">
     <header class="share-header"><h2 id="library-title">文献库信息</h2></header>
@@ -189,6 +200,27 @@
     </footer>
   </dialog>
 
+  <dialog id="access-dialog" class="share-dialog" aria-labelledby="access-title">
+    <header class="share-header">
+      <h2 id="access-title">学校访问</h2>
+      <p class="share-description">在常用浏览器中使用 PaperMaster 扩展，保留已有的学校登录状态。</p>
+    </header>
+    <form id="access-form" class="share-body" autocomplete="off">
+      <label>浏览器
+        <select id="access-browser" autofocus><option value="edge">Microsoft Edge</option><option value="chrome">Google Chrome</option></select>
+      </label>
+      <label>学校名称<input id="institution" placeholder="输入出版商列出的学校英文名" maxlength="160"></label>
+      <label class="automatic-login"><input id="automatic-login" type="checkbox">允许扩展为已确认的下载清单自动登录浙江工业大学</label>
+      <p class="share-description">扩展会先使用现有的 IEEE Xplore 访问权限。需要重新登录时，仅在学校认证页使用已保存的账号。遇到验证码会暂停。</p>
+      <p class="skill-note">手动登录时，在 IEEE Xplore 选择“通过机构登录”和浙江工业大学。</p>
+    </form>
+    <footer class="share-footer">
+      <button id="access-cancel" class="button quiet" type="button">取消</button>
+      <button id="access-save" class="button primary" type="submit" form="access-form">保存</button>
+      <button id="access-open" class="button" type="submit" form="access-form">打开 IEEE Xplore</button>
+    </footer>
+  </dialog>
+
   <dialog id="skill-dialog" class="share-dialog" aria-labelledby="skill-title" aria-describedby="skill-description">
     <header class="share-header">
       <h2 id="skill-title">智能体技能</h2>
@@ -199,7 +231,7 @@
         <div><dt>技能包</dt><dd id="skill-package"></dd></div>
         <div><dt>可执行文件</dt><dd id="skill-executable"></dd></div>
       </dl>
-      <p class="skill-note">将下面的说明复制给智能体。你可以让智能体在调研时同时检索学术网站和本机文献库。</p>
+      <p class="skill-note">将下面的说明复制给智能体。调研时可结合学术网站和本机文献库检索，优先导入已下载的论文。可在应用菜单的“学校访问”中配置浏览器和学校名称。</p>
       <pre id="skill-instructions" class="skill-instructions"></pre>
     </div>
     <footer class="share-footer">

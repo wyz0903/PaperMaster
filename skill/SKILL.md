@@ -1,15 +1,35 @@
 ---
 name: papermaster
-description: Search and manage original papers in the local literature library. Use alongside scholarly searches for reviews, related work, novelty checks and citations. Locate sections and passages, inspect original tables, figures and equations, manage versions and exchange papers. 文献库、文献调研、研究现状、相关工作、创新性评估、补充引用、核对原文、论文精读、文献入库。
+description: Use only for academic tasks that require scholarly papers or management of a research literature library. Find, read, download or import academic papers, review related studies, check research novelty and verify scholarly citations. 仅用于学术文献任务，包括论文检索、论文下载、论文精读、文献综述、学术引用核对和学术文献库管理。
 ---
 
-# PaperMaster 1.6.0
+# PaperMaster 1.7.0
+
+First check whether the user's goal requires academic literature. Skip PaperMaster and paper searches for unrelated tasks, including software development, troubleshooting, releases, general web searches and ordinary file downloads. Mentions of research, references, a library or the PaperMaster project alone do not trigger a search. In mixed requests, use this skill only for the academic literature portion.
 
 Follow the user's source restrictions. For a specific paper or library record, inspect it directly.
 
 For literature discovery, search scholarly sources online even when the library has relevant papers. Start online for recent work. Use public research terms and follow citations to find related studies. Check titles or digital object identifiers against the library to distinguish new finds from existing records. Verify claims against the original papers and link external sources. State the search scope for novelty checks or when access is limited.
 
 Run `papermaster` from any project or `& $env:PAPERMASTER_EXE` in PowerShell. Check the target library with `papermaster library status`.
+
+## Find and collect papers
+
+For a download request, run `python scripts/download_papers.py submit selected.json` from the installed skill directory to prepare one draft. Show its count, titles and sources in this chat. Ask once for approval to download and import that list. Wait for the user's explicit reply.
+
+Only after approval, run `python scripts/download_papers.py confirm BATCH` with the exact `batch` value returned for the reviewed draft. The browser works in the background without a second prompt. On refusal or changes, use `python scripts/download_papers.py cancel BATCH`. Prepare a new draft for any revised list and let the user review it. Check `python scripts/download_papers.py status BATCH` for approved downloads until completion. Verify the per-paper results and managed records. See the [full-text acquisition guide](references/acquisition.md).
+
+Use background transfers only. Leave the user's tabs, keyboard and clipboard untouched. Sign-in is controlled by the user's school access settings. When enabled, the extension can renew Zhejiang University of Technology access for an approved list. Leave verification challenges to the user. Follow the [recovery steps](references/acquisition.md#resume-after-sign-in) for interrupted downloads. Use authorized sources and keep credentials out of messages, arguments and files.
+
+Prefer the final publication, followed by Early Access, the accepted manuscript and finally a preprint. If a preferred version is unavailable, import the best accessible copy and report the version obtained. Preserve earlier copies when adding a final publication.
+
+Prefer importing verified full texts during the task, including papers downloaded for a review. Use `papermaster import FILE...` and check the returned identifiers. Work from the managed copies so project folders stay clear. Honor requests for links only, no downloads or no library changes.
+
+For online bibliographic checks, run `python scripts/verify_papers.py ID...` from the installed skill directory. This compares selected records with public registration data. Review [identity, version and field differences](references/agent-usage.md#verify-and-correct-an-import) before applying changes.
+
+Account for new and reused papers in the result. For missing full texts, give the publication link, the access obstacle and the choices available to the user. Leave the next step to them.
+
+## Inspect the local library
 
 - For a research question, run `papermaster retrieve "English question"`. Add known `--problem`, `--mechanism` and `--constraints` phrases. Preserve tolerances. Use `--evidence 0` for a shortlist.
 - For a specific paper, run `papermaster retrieve "question" --paper ID`. Use `--require "exact text"` for a named condition. Open the returned `block_id` directly with `papermaster read ID --block BLOCK_ID`. Check `continued_from` and `continues_to` for text on another page. Cite the paper identifier and each physical page.
