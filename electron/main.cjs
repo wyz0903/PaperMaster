@@ -1,6 +1,5 @@
 const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, shell } = require('electron');
 const { existsSync, readFileSync, writeFileSync, mkdirSync } = require('node:fs');
-const fs = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { Backend } = require('./backend.cjs');
@@ -161,14 +160,14 @@ async function initialize() {
   });
   ipcMain.handle('export', async (event, identifiers, copy) => {
     validateSender(event);
-    const text = await backend.request('export_bibtex', { identifiers });
     if (copy) {
+      const text = await backend.request('export_bibtex', { identifiers });
       clipboard.writeText(text);
       return true;
     }
     const target = await dialog.showSaveDialog(window, { title: '导出引用', defaultPath: 'references.bib', filters: [{ name: 'BibTeX 参考文献', extensions: ['bib'] }] });
     if (target.canceled) return false;
-    await fs.writeFile(target.filePath, text, 'utf8');
+    await backend.request('export_bibtex', { identifiers, output: target.filePath });
     return true;
   });
   ipcMain.handle('share-export', async (event, identifiers) => {

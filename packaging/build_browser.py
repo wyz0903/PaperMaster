@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def build_host():
     build = ROOT / "build" / "browser"
     build.mkdir(parents=True, exist_ok=True)
-    excluded = ("papermaster.retrieval", "papermaster.regions", "papermaster.sharing", "pymupdf.layout",
+    excluded = ("papermaster.retrieval", "papermaster.retrieval_index", "papermaster.regions", "papermaster.sharing", "pymupdf.layout",
                 "playwright", "PySide6", "PyQt6", "PySide2", "PyQt5", "tkinter", "matplotlib", "IPython",
                 "pytest", "numpy", "scipy", "pandas", "torch", "fontTools", "PIL", "lxml", "brotli", "brotlicffi")
     subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--onedir", "--console",

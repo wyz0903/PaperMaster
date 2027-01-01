@@ -8,14 +8,14 @@ import re
 import sqlite3
 import sys
 
-from .library import open_pdf, title_key
+from .library import low_text, open_pdf, title_key
 
 
 MODELS = (Path(sys._MEIPASS) if getattr(sys, "frozen", False) else
           Path(__file__).resolve().parents[1] / ".build") / "retrieval-models"
 INDEX = "retrieval-v1.sqlite3"
 DIMENSIONS = 384
-STRUCTURE_VERSION = 2
+STRUCTURE_VERSION = 3
 
 
 def models_available():
@@ -115,7 +115,7 @@ def index_document(db, library, record, processor):
         pages = source_pages(library, record)
     except (OSError, ValueError, RuntimeError) as error:
         pages, issue = [], str(error)
-    low = [number for number, text in pages if len(text.strip()) < 80]
+    low = [number for number, text in pages if low_text(text)]
     opening = title_key(pages[0][1][:1200])[:500] if pages else ""
     first = db.execute("SELECT coalesce(max(rowid),0)+1 FROM passages").fetchone()[0]
     rows = ((part, number) for number, text in [(0, citation), *pages] for part in windows(text, processor))
@@ -175,6 +175,11 @@ def open_index(library):
             db.execute("BEGIN IMMEDIATE")
             if db.execute("PRAGMA user_version").fetchone()[0] < STRUCTURE_VERSION:
                 db.execute("DELETE FROM structures")
+                with library.connect() as catalog_db:
+                    for key, in db.execute("SELECT id FROM papers WHERE pages>0").fetchall():
+                        pages = catalog_db.execute("SELECT number,text FROM pages WHERE document_id=? ORDER BY number", (key,))
+                        low = [number for number, text in pages if low_text(text)]
+                        db.execute("UPDATE papers SET low=? WHERE id=?", (json.dumps(low), key))
                 db.execute(f"PRAGMA user_version={STRUCTURE_VERSION}")
     return db
 

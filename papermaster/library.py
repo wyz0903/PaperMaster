@@ -100,6 +100,10 @@ def normalize(value):
     return unicodedata.normalize("NFKC", value).casefold()
 
 
+def low_text(text):
+    return len("".join(text.split())) < 80
+
+
 def title_key(value):
     return "".join(c for c in normalize(value) if c.isalnum())
 
@@ -681,9 +685,9 @@ class Library:
             results.append(item)
         return results
 
-    def outline(self, identifier, page=None):
+    def outline(self, identifier, page=None, *, sections_only=False):
         from .structure import inspect_source
-        return inspect_source(self, identifier, page=page)
+        return inspect_source(self, identifier, page=page, sections_only=sections_only)
 
     def view(self, identifier, *, page=None, region=None, clip=None, output=None):
         from .structure import inspect_source
@@ -713,7 +717,7 @@ class Library:
                                WHERE document_id=? AND number BETWEEN ? AND ? ORDER BY number""",
                               (identifier, first, last)).fetchall()
         return {"id": identifier, "title": document["title"], "file_path": document["file_path"],
-                "pages": [dict(row) | {"evidence_id": f"{identifier}:page:{row['number']}", "low_text": len(row["text"].strip()) < 80} for row in rows]}
+                "pages": [dict(row) | {"evidence_id": f"{identifier}:page:{row['number']}", "low_text": low_text(row["text"])} for row in rows]}
 
     def _existing_pdf(self, db, fingerprint):
         row = db.execute("""SELECT id,status,file_path,file_sha256 FROM documents
@@ -1048,7 +1052,18 @@ class Library:
         with self.connect() as db:
             return [dict(row) | {"detail": json.loads(row["detail"])} for row in db.execute("SELECT * FROM changes WHERE document_id=? ORDER BY id DESC", (identifier,))]
 
-    def export_bibtex(self, identifiers):
+    def export_path(self, output):
+        from .retrieval_index import INDEX
+
+        path = Path(output).resolve()
+        databases = (self.database, self.root / INDEX)
+        if (path.is_relative_to((self.root / "papers").resolve()) and path.suffix.lower() == ".pdf"
+                or any(path == db.with_name(db.name + suffix) for db in databases
+                       for suffix in ("", "-wal", "-shm", "-journal"))):
+            raise ValueError("Choose an export destination outside the library databases and managed PDF files.")
+        return path
+
+    def export_bibtex(self, identifiers, output=None):
         entries = []
         escapes = str.maketrans({c: "\\" + c for c in "{}&%$#_"} |
                                 {"\\": r"\textbackslash{}", "~": r"\textasciitilde{}", "^": r"\textasciicircum{}"})
@@ -1060,7 +1075,15 @@ class Library:
             fields = {"title": record["title"], "author": " and ".join(record["authors"]), "year": record["year"], "doi": record["doi"], "journal": record["venue"]}
             body = ",\n".join(f"  {key} = {{{str(value).translate(escapes)}}}" for key, value in fields.items() if value)
             entries.append(f"@article{{{identifier},\n{body}\n}}")
-        return "\n\n".join(entries) + "\n"
+        text = "\n\n".join(entries) + "\n"
+        if output is None:
+            return text
+        path = self.export_path(output)
+        with tempfile.TemporaryDirectory(dir=path.parent) as folder:
+            staged = Path(folder) / "references.bib"
+            staged.write_text(text, encoding="utf-8")
+            staged.replace(path)
+        return {"output": str(path)}
 
     def export_bundle(self, identifiers, output):
         from .sharing import export_bundle

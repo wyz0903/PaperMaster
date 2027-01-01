@@ -27,7 +27,7 @@ END_ABSTRACT = re.compile(
     r"supplementary (?:video|material)|additional material|CCS concepts|ACM reference format)")
 ARTICLE_INFO = re.compile(r"(?i)(?:article history|communicated by|dataset link|key\s*words?\s*[:：])")
 KEYWORD_LINE = re.compile(r"(?im)^key[^\S\n]*words?\s*[:：][^\n]*\n")
-CHINESE_HEADING = r"引言|绪论|緒論|研究方法|实验方法|实验结果|结果与讨论|结论|結論|参考文献|參考文獻"
+CHINESE_HEADING = r"引言|绪论|緒論|方法|方法论|方法设计|研究方法|实验方法|材料与方法|结果|实验结果|结果与讨论|讨论|结论|結論|参考文献|參考文獻"
 COMMON = re.compile(r"(?i)(?:introduction|related work|background|materials and methods|methods?|"
                     r"methodology|experiments|results(?: and discussion)?|discussion|conclusions?|"
                     r"references|bibliography|acknowledg[e]?ments?|appendix(?: [A-Z])?|"
@@ -338,15 +338,21 @@ def reference(identifier, value, kind):
     return int(match[1])
 
 
+def section_end(rows, sections, index):
+    level = sections[index]["level"]
+    stop = next((sections[i] for i in range(index+1, len(sections)) if sections[i]["level"] <= level), None)
+    end = stop["page"] if stop else len(rows)
+    if stop and not rows[end-1]["text"][:stop["start"]].strip():
+        end -= 1
+    return end, stop
+
+
 def read_section(identifier, rows, sections, selected, first, last):
     index = next((i for i, s in enumerate(sections) if s["section_id"] == selected), None)
     if index is None:
         raise ValueError(f"Choose a section from outline for paper {identifier}.")
     section = sections[index]
-    stop = next((s for s in sections[index+1:] if s["level"] <= section["level"]), None)
-    end = stop["page"] if stop else len(rows)
-    if stop and not rows[end-1]["text"][:stop["start"]].strip():
-        end -= 1
+    end, stop = section_end(rows, sections, index)
     first = section["page"] if first is None else first
     last = min(first+19, end) if last is None else last
     if not section["page"] <= first <= last <= end or last-first >= 20:
@@ -375,7 +381,7 @@ def page_index(parts, visual):
     return entries
 
 
-def inspect_source(library, identifier, *, page=None, block=None, section=None, first=None, last=None,
+def inspect_source(library, identifier, *, page=None, block=None, section=None, sections_only=False, first=None, last=None,
                    view=False, region=None, clip=None, output=None, visual_query=None):
     if block is not None:
         page = reference(identifier, block, "block")
@@ -402,6 +408,11 @@ def inspect_source(library, identifier, *, page=None, block=None, section=None, 
             if region is None:
                 return result | render(native, output, clip=clip)
         sections = headings(identifier, rows, pdf.get_toc() if pdf else [])
+        if sections_only:
+            return result | {"page_count": len(rows), "sections": [
+                {"section_id": s["section_id"], "title": s["title"], "level": s["level"],
+                 "page": s["page"], "end_page": section_end(rows, sections, i)[0]}
+                for i, s in enumerate(sections)]}
         if section is not None:
             return result | read_section(identifier, rows, sections, section, first, last)
         abstract = source_abstract(identifier, rows)

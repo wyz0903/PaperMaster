@@ -128,6 +128,18 @@ class BridgeIntegrationTests(unittest.TestCase):
     def test_end_of_input_exits_without_protocol_output(self):
         self.assertEqual(self.run_connection([]), [])
 
+    def test_bibtex_copy_and_save_protect_the_catalog(self):
+        output = self.library_path / "references.bib"
+        request = {"operation": "export_bibtex", "arguments": {"identifiers": ["fixture"]}}
+        rejected, copied, saved = self.run_connection([
+            {"id": "protected", **request, "arguments": {**request["arguments"], "output": str(self.library.database)}},
+            {"id": "copy", **request},
+            {"id": "save", **request, "arguments": {**request["arguments"], "output": str(output)}},
+        ], executable=os.environ.get("PAPERMASTER_TEST_EXECUTABLE"))
+        self.assertIn("export destination", rejected["error"])
+        self.assertEqual(saved["result"]["output"], str(output))
+        self.assertEqual(output.read_text(encoding="utf-8"), copied["result"])
+
     def test_share_bundle_operations(self):
         import pymupdf
 

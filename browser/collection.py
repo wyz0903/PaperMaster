@@ -21,17 +21,18 @@ MAX_FILE = 64 * 1024 * 1024
 
 def existing(library, paper, source):
     with library.connect() as db:
-        rows = db.execute("""SELECT id,doi,version_type,metadata,file_path FROM documents
+        rows = db.execute("""SELECT id,doi,version_type,metadata,file_path,file_sha256 FROM documents
             WHERE status='active' AND (title_key=? OR (doi!='' AND doi=?))""",
                           (title_key(paper["title"]), paper["doi"]))
         for row in rows:
-            if not row["file_path"] or not (library.root / row["file_path"]).is_file():
+            if not row["file_path"]:
                 continue
             if row["doi"] and paper["doi"] and row["doi"] != paper["doi"]:
                 continue
             saved = json.loads(row["metadata"]).get("source_urls", [])
             if (row["version_type"] == "published" and row["doi"] and row["doi"] == paper["doi"]
                     or source in saved):
+                library._document_fingerprint(row)
                 return row["id"]
 
 

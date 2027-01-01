@@ -1,4 +1,4 @@
-# PaperMaster 1.9.0 application design
+# PaperMaster 1.10.0 application design
 
 PaperMaster stores original research documents and retrieves evidence for research agents. The agent formulates the question, inspects the returned pages and interprets the evidence for the current task. The desktop and command line use the same library operations.
 
@@ -14,9 +14,11 @@ Physical page numbers start at one. Import extracts the embedded text once per p
 
 - `search` matches terms or phrases in bibliographic fields and page text. An exact result can include the page number, extraction method and an excerpt.
 - `retrieve` ranks bibliographic fields and overlapping passages with lexical search and local English retrieval models. The derived index tracks the source identity, bibliographic data and pages with alternative text sources. Reindexing only requires embedding affected papers. A query reports pending coverage while the index builds.
-- `read` returns up to 20 consecutive physical pages. A page identifier links an excerpt to the document version and page number. A low-text flag indicates fewer than 80 characters after trimming whitespace.
+- `read` returns up to 20 consecutive physical pages. A page identifier links an excerpt to the document version and page number. Reading and retrieval flag pages with fewer than 80 non-whitespace characters.
 
 ### Evidence selection
+
+The agent chooses the reading scope from the user's question. `outline ID --sections-only` lists headings and page ranges. `read ID --section SECTION_ID` returns the selected section and its subsections. For complete papers, the optional [full-text review procedure](agent-usage.md#full-text-review) tracks batches, quotations and source versions. The [reading budget study](reading-budget.md) explains the batch size and measurement limits.
 
 The derived structure index records section titles, block types and source offsets per document. Updating it reuses existing passage vectors. During retrieval the selected papers supply their original page text. The local ranker scores nearby terms, their frequency in the paper, matching headings, captions, equation labels and the prior passage ranking. For matching, it expands typographic ligatures and joins words split across lines. Character positions map back to the stored text. Literal checks use only whitespace normalization and case-insensitive matching.
 

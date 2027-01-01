@@ -1,18 +1,18 @@
-# PaperMaster 1.9.0
+# PaperMaster 1.10.0
 
 PaperMaster is a personal scientific knowledge base for research agents. One local Windows library serves multiple research projects. The Simplified Chinese desktop and the command line use the same catalog and physical page text for reading and retrieval.
 
 ## Install
 
-Run `PaperMaster-1.9.0-win-x64-setup.exe` from the local release directory on 64-bit Windows. See [published releases](https://github.com/wyz0903/PaperMaster/releases) for distributions. The installer adds the command to your Windows user search path. Select Codex or Claude Code to install or update the skill. Restart terminals and agent clients after installation. The desktop, command line and public downloads run without a separate Python installation. The default installation directory is `%LOCALAPPDATA%\Programs\PaperMaster`. The installer includes the desktop, command line, offline retrieval and page layout models and the portable agent skill. A new installation creates a personal library under `%USERPROFILE%\PaperMasterLibrary`.
+Run `PaperMaster-1.10.0-win-x64-setup.exe` from the local release directory on 64-bit Windows. See [published releases](https://github.com/wyz0903/PaperMaster/releases) for distributions. The installer adds the command to your Windows user search path. Select Codex or Claude Code to install or update the skill. Restart terminals and agent clients after installation. The desktop, command line and public downloads run without a separate Python installation. The default installation directory is `%LOCALAPPDATA%\Programs\PaperMaster`. The installer includes the desktop, command line, offline retrieval and page layout models and the portable agent skill. A new installation creates a personal library under `%USERPROFILE%\PaperMasterLibrary`.
 
 Uninstalling removes unchanged skill files from skill directories created by the installer. It preserves edited files, manually installed skills and your library.
 
 Before upgrading, use the installed version to run `papermaster library backup --output DIRECTORY` to a separate empty directory.
 
-**Upgrading from PaperMaster 1.0.0** requires a separate library. Version 1.9.0 cannot open a schema 4 library. Keep the original directory, set `PAPERMASTER_LIBRARY` to a new empty directory before launching the application and import the papers you want to keep. Importing the files creates new identifiers and leaves earlier catalog edits and history in the original library.
+**Upgrading from PaperMaster 1.0.0** requires a separate library. Version 1.10.0 cannot open a schema 4 library. Keep the original directory, set `PAPERMASTER_LIBRARY` to a new empty directory before launching the application and import the papers you want to keep. Importing the files creates new identifiers and leaves earlier catalog edits and history in the original library.
 
-PaperMaster 1.9.0 uses database schema 6 and share bundle version 3. The first writable open upgrades schema 5 in one transaction and removes external import paths. Applications that require schema 5 cannot open the upgraded database. Run `papermaster library index` after a large import to complete semantic indexing.
+PaperMaster 1.10.0 uses database schema 6 and share bundle version 3. The first writable open upgrades schema 5 in one transaction and removes external import paths. Applications that require schema 5 cannot open the upgraded database. Run `papermaster library index` after a large import to complete semantic indexing.
 
 Open the desktop Help menu for the skill package and installation instructions. The command-line executable is `<InstallDir>\resources\papermaster-agent\papermaster.exe`. PowerShell can invoke it through `& $env:PAPERMASTER_EXE`. The [command reference](docs/agent-usage.md) uses `papermaster` for the same executable.
 
@@ -26,8 +26,9 @@ Open the desktop Help menu for the skill package and installation instructions. 
 | Explore a research question | Choose the research question scope in the search box, enter an English question and press Enter | `retrieve "English question"` |
 | Locate known terms | Select catalog or original text and type terms | `search "terms" --phrase` |
 | Inspect evidence | Open a matching page | `read ID --first N` |
+| Track progress through complete papers | Use the [full-text review procedure](docs/agent-usage.md#full-text-review) | `review start ID... --question "Original claim"` |
 | Locate the original abstract | Open the abstract and follow its source page | `outline ID` |
-| Locate a section | Use the command line | `outline ID` |
+| List sections and page ranges | Use the command line | `outline ID --sections-only` |
 | Read a section or paragraph | Use the command line | `read ID --section SECTION_ID`, `read ID --block BLOCK_ID` |
 | Inspect visual evidence | Open the original file | `outline ID --page N`, `view ID --region REGION_ID` |
 | Exchange papers | Choose the share bundle submenu under File | `share export`, `share import` |

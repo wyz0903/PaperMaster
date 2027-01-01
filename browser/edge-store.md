@@ -16,7 +16,7 @@ Save academic papers to your personal PaperMaster library on Windows. Open a sup
 
 PaperMaster works with IEEE Xplore, ScienceDirect, Springer Nature Link, Nature, Wiley Online Library, ACM Digital Library, ACS Publications, Taylor & Francis Online and SAGE Journals. It uses the access available to your browser profile. Your institution may ask you to sign in or complete verification. Subscription coverage and publisher terms apply.
 
-Install PaperMaster 1.9.0 for Windows and register the browser components under School access. Choose Microsoft Edge and save. Check the connection there after installing this extension. The desktop application is required for local imports.
+Install PaperMaster 1.10.0 for Windows and register the browser components under School access. Choose Microsoft Edge and save. Check the connection there after installing this extension. The desktop application is required for local imports.
 
 **Support** https://github.com/wyz0903/PaperMaster/issues
 

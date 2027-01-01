@@ -1,4 +1,4 @@
 interface:
   display_name: "PaperMaster"
   short_description: "Find academic papers and manage scholarly literature"
-  default_prompt: "Use $papermaster only for the academic literature task I requested. Respect my source and download preferences."
+  default_prompt: "Use $papermaster for my academic literature task. Respect my source and download preferences. Choose what to read based on my question."

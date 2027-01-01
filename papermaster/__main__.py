@@ -38,7 +38,31 @@ def parser():
         ("resume", "Resume after restoring browser access or resolving a timeout"),
     ):
         actions.add_parser(action, help=help_text).add_argument("batch")
-    retrieve = commands.add_parser("retrieve", help="Find papers and source blocks for an English research question")
+    review = commands.add_parser("review", help="Track a full reading of one or more papers")
+    steps = review.add_subparsers(dest="operation", required=True)
+    for name, help_text in (("plan", "Measure text size and check original files"),
+                            ("start", "Begin a new full-text review and return the first batch")):
+        step = steps.add_parser(name, help=help_text)
+        step.add_argument("ids", nargs="+", help="All selected document identifiers")
+        if name == "start":
+            step.add_argument("--question", required=True, help="Original question or claim, including its scope")
+    for name, help_text in (("next", "Read the pending batch or record its evidence and advance"),
+                            ("view", "Render a current page for visual inspection"),
+                            ("notes", "Recall ten recorded batches with page evidence"),
+                            ("finish", "Check coverage and document versions before synthesis"),
+                            ("discard", "Delete this local review and its notes")):
+        step = steps.add_parser(name, help=help_text)
+        step.add_argument("session")
+        if name == "next":
+            step.add_argument("--ack", type=int, help="Current batch number")
+            step.add_argument("--quote", action="append", default=[], help="Repeat for each quote page in order")
+            step.add_argument("--note", help="Evidence, limitations and implications for the original question")
+        elif name == "view":
+            step.add_argument("page", type=int)
+            step.add_argument("--output", type=Path)
+        elif name == "notes":
+            step.add_argument("--first", type=int, default=1, help="First batch number")
+    retrieve = commands.add_parser("retrieve", help="Screen candidates or locate evidence")
     retrieve.add_argument("query")
     retrieve.add_argument("--problem", default="", help="Scientific task and domain")
     retrieve.add_argument("--mechanism", default="", help="Plausible technical approaches")
@@ -67,15 +91,17 @@ def parser():
     show = commands.add_parser("show", help="Inspect records in the requested order")
     show.add_argument("ids", nargs="+")
     show.add_argument("--fields", help="Return id and selected fields: " + ",".join(RECORD_FIELDS))
-    outline = commands.add_parser("outline", help="Locate headings and the author abstract, or list page blocks and regions")
+    outline = commands.add_parser("outline", help="List sections, locate the abstract or inspect a page")
     outline.add_argument("id")
-    outline.add_argument("--page", type=int, help="Inspect one physical page")
+    target = outline.add_mutually_exclusive_group()
+    target.add_argument("--sections-only", action="store_true", help="List section titles, levels, page ranges and identifiers")
+    target.add_argument("--page", type=int, help="Inspect one physical page")
     read = commands.add_parser("read", help="Read a block, section or up to 20 consecutive physical pages")
     read.add_argument("id")
     read.add_argument("--first", type=int)
     read.add_argument("--last", type=int)
     target = read.add_mutually_exclusive_group()
-    target.add_argument("--section", help="Section identifier from outline")
+    target.add_argument("--section", help="Read a section and its subsections by identifier from outline. Continue with --first NEXT_PAGE")
     target.add_argument("--block", help="Block identifier from outline --page")
     view = commands.add_parser("view", help="Render an original page, figure, formula or table to a PNG file")
     view.add_argument("id")
@@ -192,7 +218,7 @@ def main():
             if value.get("ok") is False:
                 raise SystemExit(1)
             return
-        read_only = command in {"retrieve", "read", "outline", "view"} or (command == "library index" and not args.rebuild)
+        read_only = command in {"review", "retrieve", "read", "outline", "view"} or (command == "library index" and not args.rebuild)
         library = Library(args.library, read_only=read_only)
         if command == "library status":
             value = library.stats()
@@ -215,6 +241,9 @@ def main():
             if args.rebuild:
                 library.reindex()
             value = index_status(library, build=not args.status, progress=progress)
+        elif command == "review":
+            from .review import review
+            value = review(library, args)
         elif command == "retrieve":
             value = library.retrieve(args.query, problem=args.problem, mechanism=args.mechanism,
                                      constraints=args.constraints, keywords=args.keywords, papers=args.paper,
@@ -231,7 +260,7 @@ def main():
             else:
                 value = library.get_many(args.ids, args.fields)
         elif command == "outline":
-            value = library.outline(args.id, args.page)
+            value = library.outline(args.id, args.page, sections_only=args.sections_only)
         elif command == "read":
             value = library.read(args.id, args.first, args.last, section=args.section, block=args.block)
         elif command == "view":
@@ -248,11 +277,8 @@ def main():
         elif command == "library history":
             value = library.history(args.id)
         elif command == "export":
-            value = library.export_bibtex(args.ids)
-            if args.output:
-                args.output.write_text(value, encoding="utf-8")
-                value = {"output": str(args.output.resolve())}
-            else:
+            value = library.export_bibtex(args.ids, args.output)
+            if not args.output:
                 print(value)
                 return
         elif command == "share export":
@@ -264,7 +290,7 @@ def main():
                 resolutions = json.loads(args.resolutions.read_text(encoding="utf-8-sig")) if args.resolutions else None
                 value = library.import_bundle(args.path, resolutions)
         print(json.dumps(value, ensure_ascii=False, separators=(",", ":")))
-        if command == "show" and len(args.ids) > 1 and value["errors"]:
+        if command in {"show", "trash", "restore"} and len(args.ids) > 1 and value["errors"]:
             raise SystemExit(3 if value["results"] else 1)
         if command in {"import", "share import"} and value.get("errors"):
             successful = any(value.get(key) for key in ("imported", "reused", "merged", "skipped"))

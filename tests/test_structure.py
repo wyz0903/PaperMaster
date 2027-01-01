@@ -151,6 +151,17 @@ class StructureTests(unittest.TestCase):
             self.assertEqual([s["title"] for s in sections], titles)
             self.assertEqual([s["level"] for s in sections], [1, 1, 1])
 
+    def test_section_directory_matches_method_boundaries(self):
+        pages = ["引言\n动机。\n方法论\n设计。\n（一）参数\n参数选择。",
+                 "继续说明。\n（二）步骤\n执行步骤。", "结果\n比较。"]
+        self.library.add({"id": "m", "title": "Study"}, pages)
+        sections = self.library.outline("m", sections_only=True)["sections"]
+        self.assertEqual([(s["title"], s["page"], s["end_page"]) for s in sections],
+                         [("引言", 1, 1), ("方法论", 1, 2), ("（一）参数", 1, 2), ("（二）步骤", 2, 2), ("结果", 3, 3)])
+        method = self.library.read("m", section=sections[1]["section_id"])
+        self.assertEqual([p["text"] for p in method["pages"]], [pages[0][pages[0].index("方法论"):], pages[1]])
+        self.assertIsNone(method["next_page"])
+
     def test_numeric_rows_are_not_sections_and_long_sections_are_paged(self):
         pages = ["1 Introduction\n20 FPS\n78.2 Accuracy\n2 Methods\nUnlabeled text"] + ["More"]*23
         self.library.add({"id": "0001", "title": "Study"}, pages)

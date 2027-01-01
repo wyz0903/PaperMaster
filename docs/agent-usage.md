@@ -1,10 +1,23 @@
-# PaperMaster 1.9.0 command reference
+# PaperMaster 1.10.0 command reference
 
 Check `papermaster --version` and select the library with `--library DIRECTORY` before the command, `PAPERMASTER_LIBRARY` or the default directory `%USERPROFILE%\PaperMasterLibrary`. Back up schema 5 before opening it for writing. The desktop and `papermaster library status` upgrade it to schema 6. PowerShell can use `& $env:PAPERMASTER_EXE`. Keep leading zeros in document identifiers.
 
 ## Online search and download
 
 Use `papermaster find "topic" --limit 5` for OpenAlex results and `papermaster find --access` for local school settings. Send a selected array to `papermaster download submit -`. Show the titles and sources and wait for explicit approval before `papermaster download confirm BATCH`. Check progress with `papermaster download status BATCH`. Use `papermaster download cancel BATCH` to stop pending work or `papermaster download resume BATCH` after restoring access. Public files run without a browser. The optional extension handles publisher sessions.
+
+## Full-text review
+
+Use this optional procedure to track a complete reading across batches. Use the same library throughout a session. For a selected section, use [section reading](#inspect-original-evidence).
+
+1. `papermaster review plan 0009 0010` checks each managed source and reports page counts and text sizes in bytes. Its rough text token estimate uses 3.73 bytes per token measured on a research library with the `o200k_base` tokenizer. Language, mathematical notation and tokenizer differences can change the ratio. A missing file, incomplete page sequence or inactive document requires attention.
+2. `papermaster review start 0009 0010 --question "Does the guarantee include loss of contact?"` returns the first batch and a local session identifier. Each part includes a physical page, zero-based character offsets with an exclusive end, and the unchanged stored text. A batch contains up to five pages within a 12,000-byte encoded text budget. An oversized page continues at the next character.
+3. Inspect each returned part. For each required image run `papermaster review view SESSION PAGE` and open the image at `image`. Remove temporary images after inspection. Pages with recognized text or fewer than 80 non-whitespace characters in a part require rendering. Also inspect any figure, table or equation needed for the judgment. A rendered page can still be unreadable.
+4. For example, if the batch has two quote pages and the following phrases actually appear on them, run `papermaster review next SESSION --ack 1 --quote "during sustained contact" --quote "excluded from the trial" --note "The trial excludes contact loss. Check whether the proof also excludes it."` Supply one phrase per entry in `quote_pages`, in order. Use at least 12 non-whitespace characters, matching case and punctuation. Whitespace is normalized. Make notes specific to each batch, including apparently conflicting evidence. For references, record leads or the absence of relevant evidence.
+5. The acknowledgment returns the next batch. To resume after interruption, run `papermaster review next SESSION` without an acknowledgment. For a truncated result, save that pending response locally and inspect it in smaller slices. Never pipe unread results into acknowledgments. Read `papermaster review notes SESSION` for earlier notes and page evidence, following `next_batch` with `--first N`.
+6. On `pending_check`, run `papermaster review finish SESSION`. Only `coverage=complete` confirms that all selected pages were supplied and acknowledged and the source versions still match. A changed version requires a new review. The check cannot verify comprehension or the correctness of an inference. Reopen decisive passages and cite their physical pages. Identify inaccessible supplements, unresolved figures and unreviewed papers.
+
+The review checks the catalog revision, original file, stored page text and text source of each page. Sessions, short quotations and notes stay in the current user's local PaperMaster directory in `reviews.sqlite3`, separate from the library and share bundles. Use `papermaster review discard SESSION` to delete a review when its notes are no longer needed.
 
 ## Retrieval
 
@@ -32,9 +45,9 @@ Omit the search query to browse. Use `--status trashed` for the recycle bin. Sea
 
 ## Inspect original evidence
 
-Use the identifiers returned by `outline` for the same document. The full outline includes heading levels and locations. Its `abstract` is a passage from the first three stored pages or `null` when no bounded passage is located. The bibliographic abstract in `show` is independent.
+Use `outline ID --sections-only` to list each heading with its level, first physical page (`page`), last physical page (`end_page`) and `section_id`. The full outline includes heading levels and locations. Its `abstract` is a passage from the first three stored pages or `null` when no bounded passage is located. The bibliographic abstract in `show` is independent.
 
-- `read ID --section SECTION_ID` includes subsections up to the next heading at the same or a higher level. Follow `next_page` with `--first N` for sections longer than 20 pages.
+- `read ID --section SECTION_ID` includes subsections up to the next heading at the same or a higher level. For each non-null `next_page`, continue with `read ID --section SECTION_ID --first N`. If a response is truncated, repeat with a smaller page range using `--first N --last M`. If headings are missing or inaccurate, inspect the original pages and read the relevant page range.
 - `outline ID --page N` lists paragraph previews and visual regions. `read ID --block BLOCK_ID` returns exact text and the containing section. Character offsets start at zero and exclude the end position. A paragraph can have several bounding boxes across columns. A missing box means the original text could not be aligned with the file, as can happen on scanned pages.
 - `continued_from` and `continues_to` give the original spans of likely sentence continuations. Cite each physical page separately. The `regions` list links explicit references to matching figures, tables and equations.
 - `view ID --region REGION_ID` renders the source region and its caption when located. Open the file at `image`. Formula regions can include nearby block identifiers. Table `cells` are an automatic reading of the grid. Empty cells remain empty. Inferred `row_groups` identify centered row labels using one-based row numbers. Verify spans, units, signs and numbers visually. An empty grid still includes the original image.
@@ -94,4 +107,4 @@ Use `share export ID... --output FILE.papermaster` to create a version 3 bundle 
 
 Permanent deletion requires explicit authorization. Use `library purge ID... --confirm-permanent` for selected trashed papers. Replace the identifiers with `--all` only to empty the entire recycle bin.
 
-Commands return JSON except version, help and BibTeX output. A partial batch can return exit code 3. Inspect per-paper errors and keep successful results.
+Commands return JSON except version, help and BibTeX output. For batch operations such as `trash` and `restore`, exit code 0 indicates success, 1 indicates complete failure and 3 indicates partial success. Inspect per-paper errors and keep successful results.

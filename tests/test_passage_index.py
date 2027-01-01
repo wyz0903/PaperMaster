@@ -175,6 +175,24 @@ class PassageIndexTests(unittest.TestCase):
             self.assertEqual(index_status(self.library)["structured"], 1)
             self.assertEqual(index_status(self.library, build=True)["structured"], 2)
 
+    def test_version_two_index_refreshes_chinese_sections_and_sparse_pages(self):
+        text = "实验背景\n方法\n测量误差"
+        self.library.add({"id": "01", "title": "Study"}, [text, "A" + " " * 100 + "B", "字" * 80])
+        with patch("papermaster.structure.headings", return_value=[]):
+            index_status(self.library, build=True)
+        with closing(open_index(self.library)) as db, db:
+            db.execute("PRAGMA user_version=2")
+            db.execute("UPDATE papers SET low='[1]'")
+        with patch("papermaster.retrieval_index.index_document", side_effect=self.fail):
+            result, = self.library.retrieve("measurement", papers=["01"], require="测量")["results"]
+        hit, = result["evidence"]
+        method, = self.library.outline("01", sections_only=True)["sections"]
+        self.assertEqual(hit["section_id"], method["section_id"])
+        self.assertEqual(self.library.read("01", block=hit["block_id"])["text"], "测量误差")
+        self.assertEqual(result["low_text_pages"], [1, 2])
+        pages = self.library.read("01", 1, 3)["pages"]
+        self.assertEqual([page["low_text"] for page in pages], [True, True, False])
+
     def test_exact_phrase_crosses_a_block_boundary(self):
         text = "Preceding context. " * 40 + "acceleration\n\nlimit ±0.02 followed by explanation."
         self.library.add({"id": "01", "title": "Measurement"}, [text])

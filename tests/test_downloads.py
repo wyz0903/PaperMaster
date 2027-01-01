@@ -59,6 +59,21 @@ class PublicDownloadTests(unittest.TestCase):
         self.assertEqual(Library(self.root).stats()["active_documents"], 1)
         self.assertFalse((self.root.parent / "default").exists())
 
+    def test_reuse_checks_the_managed_file_for_source_and_identifier_matches(self):
+        paper = download_papers.prepare(FIRST, set())
+        result = collection.attempt(paper, set(), None, None, self.root)
+        library = Library(self.root)
+        key = result["id"]
+        library.update(key, {"doi": "10.1234/example", "version_type": "published"}, 1)
+        Path(library.get(key)["file_path"]).write_bytes(b"damaged")
+        other = dict(paper, doi="10.1234/example", urls=["https://example.org/other.pdf"])
+        for request in (paper, other):
+            with self.subTest(source=request["urls"]):
+                result = collection.attempt(request, set(), None, None, self.root)
+                self.assertEqual(result["status"], "failed")
+                self.assertIn("Restore the original PDF", result["error"])
+        self.fetch.assert_called_once()
+
     def test_public_publisher_file_and_repository_fallback_need_no_browser(self):
         link = "https://link.springer.com/content/pdf/10.1007/sample.pdf"
         paper = {"title": FIRST["title"], "url": link}

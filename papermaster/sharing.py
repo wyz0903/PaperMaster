@@ -52,7 +52,7 @@ def _record_fields(document):
 def export_bundle(library, identifiers, output):
     if not identifiers or any(not isinstance(identifier, str) for identifier in identifiers):
         raise ValueError("Provide at least one document identifier.")
-    output = Path(output).resolve()
+    output = library.export_path(output)
     documents = []
     seen = {}
     pages_count = 0

@@ -20,6 +20,7 @@ function formatNumber(value) {
 }
 
 function localizeError(error) {
+  if (error.message.includes('export destination')) return '请选择其他导出位置，避免覆盖文献库数据库、索引或论文原件。';
   if (error.message.includes('Unsupported share bundle')) return '请使用当前版本重新导出共享包。';
   if (error.message.includes('revision_conflict')) return '本地记录已更新，请重新预览共享包。';
   if (error.message.includes('Restore the original PDF')) return '托管文件已变更或丢失，请恢复对应的原始文件。';

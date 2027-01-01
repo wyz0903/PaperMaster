@@ -31,8 +31,14 @@ class CliTests(unittest.TestCase):
         source = self.create_pdf("example.pdf", "1 Introduction")
         key = json.loads(self.run_cli("import", str(source)).stdout)["id"]
         heading = json.loads(self.run_cli("outline", key).stdout)["sections"][0]
+        directory = json.loads(self.run_cli("outline", key, "--sections-only").stdout)
+        self.assertNotIn("abstract", directory)
+        self.assertEqual(directory["sections"], [{"section_id": heading["section_id"], "title": "1 Introduction",
+                                                   "level": 1, "page": 1, "end_page": 1}])
+        self.run_cli("outline", key, "--sections-only", "--page", "1", expected=2)
         section = json.loads(self.run_cli("read", key, "--section", heading["section_id"]).stdout)
         self.assertEqual(section["pages"][0]["text"].strip(), "1 Introduction")
+        self.assertNotIn("action", section)
         output = self.workspace / "original.png"
         image = json.loads(self.run_cli("view", key, "--page", "1", "--output", str(output)).stdout)
         self.assertEqual(Path(image["image"]), output)
@@ -234,6 +240,35 @@ class CliTests(unittest.TestCase):
         result = json.loads(self.run_cli("library", "index", "--rebuild").stdout)
         self.assertEqual((result["active"], result["indexed"]), (1, 1))
         self.assertEqual(json.loads(self.run_cli("search", "Indexed", "--scope", "fulltext").stdout)["results"][0]["id"], identifier)
+
+    def test_exports_protect_library_files(self):
+        from papermaster.retrieval_index import INDEX
+
+        library = Library(self.root)
+        key = library.import_pdf(self.create_pdf("article.pdf", "Original evidence"))["id"]
+        original = Path(library.get(key)["file_path"])
+        for command in (("export",), ("share", "export")):
+            for target in (original, self.root / INDEX, self.root / (INDEX + "-shm"),
+                           self.root / "library.sqlite3-wal", library.database):
+                with self.subTest(command=command, target=target):
+                    result = self.run_cli(*command, key, "--output", str(target), expected=1)
+                    self.assertIn("export destination", result.stderr)
+        self.assertIn("Original evidence", library.read(key)["pages"][0]["text"])
+        output = self.root / "references.bib"
+        output.write_text("Old references")
+        self.run_cli("export", key, "--output", str(output))
+        self.assertEqual(output.read_text(encoding="utf-8"), library.export_bibtex([key]))
+
+    def test_trash_and_restore_batch_exit_codes(self):
+        library = Library(self.root)
+        for key in ("a", "b"):
+            library.add({"id": key, "title": "Study " + key})
+        for command, options in (("trash", ("--reason", "Duplicate")), ("restore", ())):
+            for ids, code in ((("x", "y"), 1), (("a", "x"), 3), (("a", "b"), 0)):
+                with self.subTest(command=command, ids=ids):
+                    result = json.loads(self.run_cli(command, *ids, *options, expected=code).stdout)
+                    self.assertEqual([item["id"] for item in result["results"]], [i for i in ids if i in ("a", "b")])
+                    self.assertEqual(len(result["errors"]), 2 - len(result["results"]))
 
     def test_export_bundle_command(self):
         source = self.create_pdf("share.pdf", "Shared evidence")
