@@ -4,10 +4,12 @@ Use your normal browser profile for a paper you are authorized to download and s
 
 ## Install on Windows
 
+Independent public files can be downloaded without browser components. Use the following steps only for browser sessions.
+
 1. Install PaperMaster. In the desktop **School access** dialog, choose Microsoft Edge or Google Chrome. Close that browser for the installation and select **Install or update browser components**. This registers the local host for your Windows account.
-2. In that browser profile, open `edge://extensions` or `chrome://extensions`, turn on Developer mode and choose **Load unpacked**. Select `%LOCALAPPDATA%\PaperMaster\extension`. For an existing installation select **Reload**. Review access to the listed publisher sites. Select the extension on a blank page to check the local connection. An **OK** badge confirms that the browser can reach the host.
+2. In that browser profile, open `edge://extensions` or `chrome://extensions`, turn on Developer mode and choose **Load unpacked**. Select `%LOCALAPPDATA%\PaperMaster\extension`. For an existing installation select **Reload**. Review access to the listed publisher sites. Select the extension on a blank page to check the local connection. An **OK** badge confirms that the browser can reach the host. Check the connection in School access and save the selected browser.
 3. Enter your institution in **School access**. Choose a platform and select **Save and go to sign-in**. Use the university's official institutional login. Confirm that access is attributed to your institution. Each publisher has its own session and subscription coverage.
-4. For background downloads with a research agent, install the agent skill from the Help menu. Use Python 3.12 or later for its scripts. Leave Google Chrome running if selected. Microsoft Edge can start on demand.
+4. For background downloads with a research agent, install the agent skill from the Help menu. The installer can set up Codex and Claude Code. Restart the client after installation. Leave Google Chrome running if selected. Microsoft Edge can start on demand.
 
 For a source build, run `python packaging/build_browser.py` with PyInstaller and pywin32 installed, then `python build/browser/dist/install.py --browser edge`. Use `--browser chrome` for Google Chrome.
 
@@ -27,13 +29,13 @@ The extension requests the article file for a supported record. Publisher viewer
 
 Ask the agent to submit the selected papers using the [acquisition guide](../skill/references/acquisition.md).
 
-1. Review the titles and sources in chat. Reply there to approve the entire list, request changes or cancel. Only the approved list enters the download queue.
-2. Downloads run without opening the extension or any article tabs. The extension uses the publisher session for authorized requests. The local host retrieves independent public files directly, with the system proxy as a fallback for transport errors.
+1. Review the titles and sources in chat. Reply there to approve the entire list, request changes or cancel. Only the approved list enters the download queue. Public files can finish before the browser connects.
+2. Downloads run without opening the extension or any article tabs. The extension uses the publisher session for authorized requests. The installed program retrieves independent public files directly, with the system proxy as a fallback for transport errors.
 3. Hover over the icon for progress. **OK** indicates that all selections are in the active library. **!** indicates that at least one selection needs attention. The agent can read per-paper results. Reopening the same browser profile resumes a confirmed batch from the first unfinished paper.
 
-When PaperMaster starts Edge, only that process inherits the approved batch identifier. After the queue drains, the extension closes its own minimized sign-in tab. If no window was needed, it briefly creates and closes a minimized blank tab so Edge can exit normally. Existing sessions, user activity, verification prompts and active browser downloads prevent automatic exit. PaperMaster leaves Edge background and startup settings unchanged.
+When Edge is stopped, PaperMaster launches it in headless mode with its normal user data directory. An extension tab keeps the browser running until the local service finishes the approved queue. Only the new process inherits the batch identifier. The extension closes the matching launch tab when it is the only tab in the only window and there are no active downloads. Existing Edge sessions keep their windows and tabs. PaperMaster leaves Edge background and startup settings unchanged.
 
-The local queue in `%LOCALAPPDATA%\PaperMaster\downloads.sqlite3` stores titles, source links, decisions and results. The browser host uses its `PAPERMASTER_LIBRARY` setting or the default personal library. The host accepts files up to 64 MiB, checks the title against the article heading, and retains the managed library copy. If the desktop was open during import, press F5 to refresh its catalog.
+The local queue in `%LOCALAPPDATA%\PaperMaster\downloads.sqlite3` stores titles, source links, decisions and results. The queue records the destination library when the draft is submitted. The host accepts files up to 64 MiB, checks the title against the article heading, and retains the managed library copy. If the desktop was open during import, press F5 to refresh its catalog.
 
 ## Institutional sign-in for approved lists
 
@@ -41,7 +43,7 @@ At Zhejiang University of Technology, choose the university in **School access**
 
 At other institutions, request the identity provider's entity identifier from the library. Enter its secure address in **School access** and enable institutional sign-in. A supported platform can redirect through the university's single sign-on session. Users complete any password, verification or additional factor requested by their school. If the identifier is unavailable, leave it blank, sign in on the selected platform and keep the same browser profile. Typing a university name alone supplies no authentication.
 
-Each approved list uses the existing session first. A supported platform can initiate one sign-in per list in an inactive tab or a minimized window. Verification challenges stay open for the user.
+With automatic sign-in enabled, ScienceDirect, Springer Nature Link, Nature and Wiley start institutional sign-in before the first file request to each platform in an approved list. IEEE Xplore first tries the existing session. Each platform can initiate sign-in once per list. If the university requests verification, PaperMaster stops automatic sign-in for the list. Complete verification in the normal browser profile before resuming. An existing visible browser keeps the verification page open.
 
 After restoring access, use the [same approved batch](../skill/references/acquisition.md#resume-after-sign-in) to resume the interrupted papers. Rate limits remain in effect.
 

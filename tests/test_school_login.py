@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 import uuid
 
-from skill.scripts import school_login
+from papermaster import school_login
 
 
 LOGIN = "https://oauth.zjut.edu.cn/cas/login"

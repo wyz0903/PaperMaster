@@ -280,7 +280,8 @@ def extract_fields(rows, height, raw, properties, xml, number, supplied):
     embedded = embedded_title(properties.get("title") or next(iter(data.get("title", [])), ""), page)
     venue, year = issue(rows)
     identifiers = {match[1].lower() for *_, line in rows
-                   if (match := re.fullmatch(r"(?i)Digital Object Identifier\s*:?\s*(10\.\d{4,9}/[-._;()/:a-z0-9]+[a-z0-9])", line))}
+                   if (match := re.fullmatch(r"(?i)(?:(?:Digital Object Identifier|DOI)\s*[:：]?\s*|https?://doi\.org/)"
+                                             r"(10\.\d{4,9}/[-._;()/:a-z0-9]+[a-z0-9])", line))}
     if len(identifiers) == 1:
         put("doi", identifiers.pop(), "identifier_label")
         if (year and venue.upper().startswith(("IEEE ", "IEEE/ASME ")) and re.search(r"(?i)\bvol\. \d+, no\. \d+", raw[:400])
@@ -322,11 +323,15 @@ def extract_fields(rows, height, raw, properties, xml, number, supplied):
                               r"(?:[a-z]{3,9}\.? )?(?:\d{1,2},? )?" + YEAR, raw)
         if published:
             put("year", int(published[1]), "publication_date")
-    if not (fields.get("venue") or supplied.get("venue")) and supplied.get("version_type", "unknown") in ("unknown", "preprint"):
-        stamp = re.search(r"(?im)^\s*arxiv:\d{4}\.\d{4,5}(?:v\d+)?\s+\[[\w.-]+\]\s+\d{1,2} [a-z]{3} " + YEAR, raw)
-        if stamp:
+    stamp = re.search(r"(?im)^\s*arxiv:\s*(\d{4}\.\d{4,5})(?:v\d+)?\s+\[[\w.-]+\]\s+\d{1,2} [a-z]{3} " + YEAR, raw)
+    if stamp:
+        if "metadata_evidence" not in supplied:
+            evidence["arxiv"] = {"source": "preprint_version", "page": number, "identifier": stamp[1]}
+            put("source_urls", ["https://arxiv.org/abs/" + stamp[1]], "preprint_version")
+        if not (fields.get("venue") or supplied.get("venue")) and supplied.get("version_type", "unknown") in ("unknown", "preprint"):
             put("venue", "arXiv", "preprint_version")
-            put("year", int(stamp[1]), "preprint_version")
+            put("year", int(stamp[2]), "preprint_version")
+            put("version_type", "preprint", "preprint_version")
     put("keywords", keyword_list(raw), "keyword_list")
     if evidence and isinstance(supplied.get("metadata_evidence", {}), dict):
         fields["metadata_evidence"] = evidence | supplied.get("metadata_evidence", {})

@@ -1,17 +1,12 @@
 """Find publication pages and open copies by title, topic or digital object identifier."""
-import argparse
 import json
 import os
 from pathlib import Path
 import re
-import sys
 from urllib.error import HTTPError
 from urllib.parse import quote, urlencode
 
-if __package__:
-    from .paper_network import fetch_bytes
-else:
-    from paper_network import fetch_bytes
+from .paper_network import fetch_bytes
 
 
 VERSION_ORDER = {
@@ -92,25 +87,12 @@ def search(query, limit=5, *, stopped=None):
     return [paper(work) for work in payload.get("results", [payload])]
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument("query", nargs="?", help="Public search terms sent to OpenAlex")
-    source.add_argument("--access", action="store_true", help="Read school access settings locally")
-    parser.add_argument("--limit", type=int, default=5, help="Number of works for topic searches (1 to 25)")
-    args = parser.parse_args()
+def find(args):
     if args.access:
         return access()
     if not 1 <= args.limit <= 25:
-        parser.error("Choose a limit from 1 to 25.")
-    return search(args.query, args.limit)
-
-
-if __name__ == "__main__":
-    sys.stdout.reconfigure(encoding="utf-8")
+        raise ValueError("Choose a limit from 1 to 25.")
     try:
-        print(json.dumps(main(), ensure_ascii=False))
+        return search(args.query, args.limit)
     except HTTPError as error:
-        sys.exit(f"OpenAlex returned status {error.code}. Try a scholarly search or the publisher page.")
-    except (OSError, ValueError) as error:
-        sys.exit(str(error))
+        raise ValueError(f"OpenAlex returned status {error.code}. Try a scholarly search or the publisher page.") from error

@@ -1,7 +1,7 @@
 {
   "name": "papermaster",
   "productName": "PaperMaster",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "An agent-oriented literature database",
   "author": "PaperMaster",
   "license": "MIT",
@@ -36,7 +36,7 @@
       {
         "from": "build/browser/dist",
         "to": "browser",
-        "filter": ["PaperMasterBrowser/**/*", "extension/*.js", "extension/*.json", "install.py"]
+        "filter": ["PaperMasterBrowser/**/*", "extension/*.js", "extension/*.json", "extension/batch.html", "install.py"]
       },
       {
         "from": "dist/papermaster.skill",
@@ -57,6 +57,7 @@
     },
     "nsis": {
       "oneClick": false,
+      "include": "packaging/integration.nsh",
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,

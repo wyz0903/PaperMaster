@@ -83,7 +83,7 @@ const page = pathToFileURL(path.join(__dirname, 'index.html')).href;
 const operations = new Set(['stats', 'search', 'retrieve', 'get', 'read']);
 
 function agentExecutable() {
-  return path.join(process.resourcesPath, 'papermaster-agent', 'papermaster-agent.exe');
+  return path.join(process.resourcesPath, 'papermaster-agent', 'papermaster.exe');
 }
 
 function agentSkillInfo() {

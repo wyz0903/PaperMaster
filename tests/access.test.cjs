@@ -108,3 +108,28 @@ test('manual sign-in opens only the publisher address in the normal browser prof
   for (const browser of ['chrome', 'edge']) await openPlatform({ browser, institution: '' });
   for (const call of spawn.mock.calls) assert.deepEqual(call.arguments[1], ['https://ieeexplore.ieee.org/']);
 });
+
+test('school access distinguishes a recent connection from missing or stale components', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const previous = process.env.LOCALAPPDATA;
+  const temp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'paper-access-'));
+  const check = browser => setupAccess('', 'check', { browser });
+  try {
+    process.env.LOCALAPPDATA = temp;
+    assert.match(await check('edge'), /尚未安装/);
+    const directory = path.join(temp, 'PaperMaster');
+    fs.mkdirSync(path.join(directory, 'browser-host'), { recursive: true });
+    fs.writeFileSync(path.join(directory, 'browser-host', 'host.json'), '{}');
+    const marker = path.join(directory, 'edge.connected');
+    fs.writeFileSync(marker, '');
+    assert.match(await check('edge'), /已连接/);
+    assert.match(await check('chrome'), /未检测到/);
+    fs.utimesSync(marker, 1, 1);
+    assert.match(await check('edge'), /未检测到/);
+  } finally {
+    if (previous === undefined) delete process.env.LOCALAPPDATA;
+    else process.env.LOCALAPPDATA = previous;
+    fs.rmSync(temp, { recursive: true });
+  }
+});

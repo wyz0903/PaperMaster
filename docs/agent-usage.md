@@ -1,6 +1,10 @@
-# PaperMaster 1.8.0 command reference
+# PaperMaster 1.9.0 command reference
 
 Check `papermaster --version` and select the library with `--library DIRECTORY` before the command, `PAPERMASTER_LIBRARY` or the default directory `%USERPROFILE%\PaperMasterLibrary`. Back up schema 5 before opening it for writing. The desktop and `papermaster library status` upgrade it to schema 6. PowerShell can use `& $env:PAPERMASTER_EXE`. Keep leading zeros in document identifiers.
+
+## Online search and download
+
+Use `papermaster find "topic" --limit 5` for OpenAlex results and `papermaster find --access` for local school settings. Send a selected array to `papermaster download submit -`. Show the titles and sources and wait for explicit approval before `papermaster download confirm BATCH`. Check progress with `papermaster download status BATCH`. Use `papermaster download cancel BATCH` to stop pending work or `papermaster download resume BATCH` after restoring access. Public files run without a browser. The optional extension handles publisher sessions.
 
 ## Retrieval
 
@@ -48,11 +52,13 @@ Use the identifiers returned by `outline` for the same document. The full outlin
 | Return papers to the catalog | `restore ID...` |
 | Export BibTeX references | `export ID... [--output FILE.bib]` |
 
-Import recognizes identical file content and preserves the existing catalog fields, including edits. Changed files receive a new identifier. For a version replacement, import the new file first. The retired record retains its own pages. Use the old record's revision.
+Import preserves catalog edits when it recognizes the same file. For a different file, PaperMaster checks digital object identifiers, arXiv identifiers and previous versions linked in the recycle bin. A matching author list and a long, nearly identical abstract can also identify a renamed paper. A title alone cannot trigger automatic reuse.
+
+When a result reports `"match":"version"`, check the retained identifier and version. A higher publication stage can still enter the library. Verify its file before replacing the old record with the old record's revision. The retired record retains its pages in the recycle bin.
 
 ### Verify and correct an import
 
-Run `python scripts/verify_papers.py ID...` from the installed skill directory for online checks. The helper reads the selected records with the configured PaperMaster executable. It sends each digital object identifier to Crossref or, for arXiv identifiers, DataCite. If an identifier is missing, it searches Crossref using the title. Use it for public records only. Pass `--library DIRECTORY` to check another library.
+Run `papermaster verify ID...` for online checks. PaperMaster reads the selected records directly from the library. It sends each digital object identifier to Crossref or, for arXiv identifiers, DataCite. If an identifier is missing, it searches Crossref using the title. Use it for public records only. Pass `--library DIRECTORY` to check another library.
 
 The default report shows the public reference, missing fields, unavailable data and local conflicts. A print year takes precedence over an online year for an issue citation. Confirm an Early Access date against the copy in hand. Review title-only matches, incomplete author lists and alternative versions against the original. A title match alone cannot authorize a correction.
 

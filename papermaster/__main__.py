@@ -16,8 +16,28 @@ def parser():
     result = argparse.ArgumentParser(description="PaperMaster literature database for research agents")
     result.add_argument("--version", action="version", version=f"PaperMaster {__version__}")
     result.add_argument("--library", type=Path, help="Independent library directory")
+    result.add_argument("--process-download", help=argparse.SUPPRESS)
     result.add_argument("--desktop", action="store_true", help=argparse.SUPPRESS)
     commands = result.add_subparsers(dest="command")
+    find = commands.add_parser("find", help="Search OpenAlex for publications and open copies")
+    source = find.add_mutually_exclusive_group(required=True)
+    source.add_argument("query", nargs="?", help="Public search terms or a digital object identifier")
+    source.add_argument("--access", action="store_true", help="Read local school access settings")
+    find.add_argument("--limit", type=int, default=5, help="Works per topic search, 1 to 25")
+    verify = commands.add_parser("verify", help="Compare local records with Crossref and DataCite")
+    verify.add_argument("documents", nargs="+", help="Local document identifiers")
+    verify.add_argument("--apply-missing", action="store_true", help="Fill verified empty fields on unedited articles")
+    download = commands.add_parser("download", help="Review, download and import a selected list")
+    actions = download.add_subparsers(dest="action", required=True)
+    actions.add_parser("submit", help="Prepare a draft without downloading files").add_argument(
+        "file", help="JSON array of selected records or identifiers, or - for standard input")
+    for action, help_text in (
+        ("confirm", "Start a draft only after approval in chat"),
+        ("status", "Inspect progress, connection and recovery steps"),
+        ("cancel", "Cancel a draft or stop remaining downloads"),
+        ("resume", "Resume after restoring browser access or resolving a timeout"),
+    ):
+        actions.add_parser(action, help=help_text).add_argument("batch")
     retrieve = commands.add_parser("retrieve", help="Find papers and source blocks for an English research question")
     retrieve.add_argument("query")
     retrieve.add_argument("--problem", default="", help="Scientific task and domain")
@@ -126,6 +146,10 @@ def main():
             stream.reconfigure(encoding="utf-8")
     argument_parser = parser()
     args = argument_parser.parse_args()
+    if args.process_download:
+        from browser.collection import process_public
+        process_public(args.process_download)
+        return
     if args.command is None and not args.desktop:
         argument_parser.print_help()
         return
@@ -138,6 +162,17 @@ def main():
             library = Library(args.library)
             with library.session():
                 serve(library)
+            return
+        if command == "verify":
+            from .verify_papers import verify_records
+            raise SystemExit(verify_records(Library(args.library), args))
+        if command == "find":
+            from .find_papers import find
+            print(json.dumps(find(args), ensure_ascii=False))
+            return
+        if command == "download":
+            from .download_papers import download
+            print(json.dumps(download(args), ensure_ascii=False))
             return
         if command in {"library", "share"}:
             command = command + " " + args.operation

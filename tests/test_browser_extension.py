@@ -74,13 +74,18 @@ class ExtensionTests(unittest.TestCase):
                   onDisconnect: {addListener() {}},
                   postMessage: item => sent.push(item),
                 });
+                const returned = new Set();
+                chrome.tabs.onUpdated.addListener((id, change, tab) => {
+                  if (change.status === 'complete' && tab.url?.startsWith('https://'))
+                    returned.add(new URL(tab.url).origin);
+                });
                 const extensionFetch = self.fetch.bind(self);
                 self.fetch = async (url, options) => {
                   if (url.startsWith('chrome-extension:')) return extensionFetch(url);
-                  requests.push([url, options.credentials, options.redirect]);
+                  requests.push([url, options.credentials, options.redirect, returned.has(new URL(url).origin)]);
                   if (!url.startsWith('https://ieeexplore.ieee.org/')) {
-                    if (requests.filter(([source]) => source === url).length === 1)
-                      return new Response('Sign in', {status: 401});
+                    if (self.denied || !requests.at(-1)[3])
+                      return new Response('Unavailable', {status: self.denied || 403});
                     return new Response(new Uint8Array([37,80,68,70]), {headers:{'Content-Type':'application/pdf'}});
                   }
                   if (url.includes('654321') || (url.includes('123456') && self.expired && !schoolCalls.length))
@@ -114,7 +119,7 @@ class ExtensionTests(unittest.TestCase):
                 target.evaluate("deliver({type:'article',article:'654321'})")
                 page.wait_for_timeout(200)
                 self.assertEqual(target.evaluate("sent.at(-1).error"), "access")
-                self.assertEqual(target.evaluate("requests[0].slice(1)"), ["include", "follow"])
+                self.assertEqual(target.evaluate("requests[0].slice(1,3)"), ["include", "follow"])
                 target.evaluate("deliver({type:'article',article:'654322'})")
                 page.wait_for_timeout(150)
                 self.assertEqual(target.evaluate("sent.at(-1).error"), "redirect")
@@ -193,75 +198,60 @@ class ExtensionTests(unittest.TestCase):
         self.assertEqual(page.url, "about:blank")
         for article, _ in logins.values():
             self.assertIs(request("mixed", article), True)
+            self.assertEqual(worker.evaluate("sent.at(-1).institutionalSignIn"), "returned")
+            self.assertEqual(worker.evaluate("requests.at(-1)[3]"), True)
         self.assertEqual(redirects, [(host, ["https://idp.zjut.edu.cn/idp/shibboleth"]) for host in logins])
+        self.assertIs(request("mixed", logins["fsso.springer.com"][0]), True)
+        self.assertEqual(len(redirects), 4)
         self.assertEqual(len(posts), 1)
         self.assertEqual(tabs, page.context.pages)
-        # Headless Chromium reports normal state even after minimizing a window.
-        worker.evaluate("""() => {
-            const getWindow = chrome.windows.get.bind(chrome.windows);
-            chrome.windows.getAll = async () => [];
-            chrome.windows.get = async (...args) => ({...await getWindow(...args), state: 'minimized'});
-            userActive = false;
-        }""")
-        self.assertIs(request("cold", "123456", "restore"), True)
-        self.assertEqual(len(page.context.pages), len(tabs) + 1)
-        self.assertIs(request("cold", "123456"), True)
-        worker.evaluate("deliver({type:'batch',state:'complete',batch:'cold',completed:2,total:2,attention:0})")
-        self.assertEqual(len(page.context.pages), len(tabs) + 1)
-        worker.evaluate("finishDownloads(false)")
-        self.assertEqual(len(page.context.pages), len(tabs) + 1)
-        worker.evaluate("deliver({type:'idle',closeEdge:true})")
-        for _ in range(30):
-            if page.context.pages == tabs:
-                break
-            page.wait_for_timeout(50)
-        self.assertEqual(tabs, page.context.pages)
+        for code in (403, 503, 429):
+            worker.evaluate("value => self.denied = value", code)
+            size = worker.evaluate("requests.length")
+            self.assertEqual(request(str(code), logins["auth.elsevier.com"][0]), f"HTTP {code}")
+            self.assertEqual(worker.evaluate("requests.length"), size + 1)
+        self.assertEqual(len(redirects), 7)
+        self.assertEqual(request("disabled", logins["sp.nature.com"][0], None), "HTTP 429")
+        self.assertEqual(len(redirects), 7)
+        worker.evaluate("self.denied = null")
         form = FORM + '<input id="authcode">'
         self.assertEqual(request("resume", "123456", "restore"), "school verification")
-        self.assertEqual(worker.evaluate("schoolCalls"), ["school", "school"])
-        self.assertEqual(len(posts), 2)
-        worker.evaluate("finishDownloads(true)")
+        self.assertEqual(worker.evaluate("sent.at(-1).institutionalSignIn"), "started")
+        self.assertEqual(request("resume", logins["sp.nature.com"][0]), "school verification")
+        self.assertEqual(len(redirects), 7)
+        self.assertEqual(worker.evaluate("schoolCalls"), ["school"])
+        self.assertEqual(len(posts), 1)
+        worker.evaluate("finishDownloads('resume')")
         self.assertEqual(len(page.context.pages), len(tabs) + 1)
         self.check_user_windows(worker)
 
     def check_user_windows(self, worker):
         actions = worker.evaluate("""async () => {
             const actions = [];
-            const tab = {id: 7, windowId: 8, url: 'about:blank'};
-            const window = {id: 8, state: 'minimized', focused: false, tabs: [tab]};
-            chrome.windows.create = async () => { actions.push('created'); return window; };
-            chrome.windows.get = async () => window;
+            const tab = {id: 7, url: chrome.runtime.getURL('batch.html#cold')};
+            const window = {id: 8, tabs: [tab]};
             chrome.tabs.remove = async id => actions.push(id);
             chrome.windows.getAll = async () => [window];
-            userActive = false;
-            loginTab = null;
-            await finishDownloads(true);
-            chrome.windows.getAll = async () => [];
             await finishDownloads(false);
-            for (const change of [
-              {focused: true}, {state: 'normal'}, {tabs: [tab, {id: 9}]}, {tabs: [{id: 9}]},
-              {tabs: [{...tab, url: 'https://example.org/'}]}
+            await finishDownloads('another');
+            for (const windows of [
+              [], [window, {id: 9}], [{tabs: [tab, {id: 9}]}],
+              [{tabs: [{id: 7, url: 'about:blank'}]}],
+              [{tabs: [{...tab, pendingUrl: 'https://example.org/'}]}]
             ]) {
-              loginTab = tab;
-              chrome.windows.get = async () => ({...window, ...change});
-              await finishDownloads(true);
+              chrome.windows.getAll = async () => windows;
+              await finishDownloads('cold');
             }
-            chrome.windows.get = async () => ({...window, focused: true, state: 'normal'});
-            await checkFocus(window.id);
-            chrome.windows.get = async () => window;
-            await finishDownloads(true);
-            userActive = false;
-            await checkFocus(window.id);
-            await checkFocus(chrome.windows.WINDOW_ID_NONE);
+            chrome.windows.getAll = async () => [window];
             const search = chrome.downloads.search;
             chrome.downloads.search = async () => [{state: 'in_progress'}];
-            await finishDownloads(true);
+            await finishDownloads('cold');
             chrome.downloads.search = search;
             actions.push('idle');
-            await finishDownloads(true);
+            await finishDownloads('cold');
             return actions;
         }""")
-        self.assertEqual(actions, ["idle", "created", 7])
+        self.assertEqual(actions, ["idle", 7])
 
     def test_login_and_user_selected_download(self):
         from playwright.sync_api import sync_playwright

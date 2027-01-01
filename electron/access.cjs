@@ -1,6 +1,6 @@
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
-const { existsSync } = require('node:fs');
+const { existsSync, statSync } = require('node:fs');
 const path = require('node:path');
 const platforms = require('../browser/extension/platforms.json');
 const defaultPlatform = 'ieeexplore.ieee.org';
@@ -56,7 +56,17 @@ async function openPlatform(settings) {
   child.unref();
 }
 
+function connectionStatus(browser) {
+  const directory = path.join(process.env.LOCALAPPDATA, 'PaperMaster');
+  const last = statSync(path.join(directory, browser + '.connected'), { throwIfNoEntry: false });
+  if (last && Date.now() - last.mtimeMs < 10000) return '扩展已连接。请在所选浏览器中登录出版平台。';
+  if (!existsSync(path.join(directory, 'browser-host', 'host.json')))
+    return '尚未安装浏览器组件。仅使用公开全文时可跳过。';
+  return '未检测到连接。请打开已启用扩展的浏览器个人资料，等待几秒后重新检测。升级后请更新组件并重新加载扩展。';
+}
+
 async function setupAccess(directory, action, settings) {
+  if (action === 'check') return connectionStatus(settings.browser);
   const executable = path.join(directory, 'PaperMasterBrowser', 'PaperMasterBrowser.exe');
   if (!existsSync(executable)) throw new Error('未找到浏览器组件，请安装完整版 PaperMaster。');
   const install = action === 'install';
@@ -67,7 +77,7 @@ async function setupAccess(directory, action, settings) {
   const [code] = await once(child, 'exit');
   if (!install && code === 2) return '已取消，原有账号未改动。';
   if (code !== 0) throw new Error(install ? '安装失败，请完全退出浏览器后重试。' : '保存失败，请检查 Windows 凭据管理器。');
-  return install ? '组件已安装。请在 ' + settings.browser + '://extensions 打开开发人员模式，选择“加载解压缩的扩展”，再选择 ' +
+  return install ? '本地组件已安装，扩展尚需在浏览器中启用。请在 ' + settings.browser + '://extensions 打开开发人员模式，选择“加载解压缩的扩展”，再选择 ' +
     path.join(process.env.LOCALAPPDATA, 'PaperMaster', 'extension') + '。已有扩展请点“重新加载”。' :
     '账号已存入 Windows 凭据管理器。请勾选自动登录并保存设置。';
 }

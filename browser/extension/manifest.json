@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "PaperMaster",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Download and import accessible full texts in the background after you approve the list in chat.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAz5MuefW6HRkeLwjO8F4mCXWnG5VKPVuQENYkBxQsu1czHOET3AsJBagyDxQMTZ6tL45RKM4lehsXlDJuAvmUiOqg/bXHzI+VRzYBPphIhqHzVO6pYNmTY8Bzuo57kSxPLiCX6vAdu3LDjZRSYgk7fFD6EZ79yyMPU6GmJ9XoIjJwtbU0rDpNp+RhY96/hvUAoIpMR/SVGTwR6p1ILYKKu8059aDiwC7xsb9mDA1hZjZ9JeCkUEHFZz8PO3KgQu62qZyEPsIGbBUZk17Fxsw4BcAcFv5Z9x8c+kNXPNfBpWxObfaR1RUECWjMO4NaqyfuA6SadLySmDYHZL+//mN8QwIDAQAB",
   "permissions": ["storage", "nativeMessaging", "downloads", "activeTab"],

@@ -10,7 +10,8 @@ import sqlite3
 import tempfile
 import zipfile
 
-from .library import VERSION_TYPES, doi_key, extract_pdf, now, strip_organization_fields, title_key, without_local_paths
+from .library import (VERSION_TYPES, extract_pdf, now, strip_organization_fields, title_key,
+                      version_aliases, version_keys, without_local_paths)
 
 FORMAT = "papermaster-share"
 VERSION = 3
@@ -248,28 +249,34 @@ def _local_index(library):
             "SELECT id,title,authors,doi,venue,abstract,version_type,year,title_key,file_sha256,file_path,revision "
             "FROM documents WHERE status='active' ORDER BY id",
         )]
-    fingerprints, dois, title_years, titles = {}, {}, {}, {}
+        active = {row["id"]: row for row in rows}
+        versions = {}
+        for key, identifier in version_aliases(db):
+            if identifier in active:
+                versions.setdefault(key, active[identifier])
+    fingerprints, title_years, titles = {}, {}, {}
     for row in rows:
         fingerprint = row["file_sha256"]
         if fingerprint and fingerprint not in fingerprints:
             fingerprints[fingerprint] = row
-        doi = doi_key(row["doi"])
-        if doi and doi not in dois:
-            dois[doi] = row
         title = row["title_key"]
         if title:
             title_years.setdefault((title, row["year"]), row)
             titles.setdefault(title, row)
-    return {"fingerprints": fingerprints, "doi": dois, "title_year": title_years, "title": titles}
+    return {"fingerprints": fingerprints, "versions": versions, "title_year": title_years, "title": titles}
 
 
-def _match(record, key, index):
+def _match(document, key, index):
+    record = document["record"]
     row = index["fingerprints"].get(key)
     if row:
         return "same_file", row
-    doi = doi_key(record.get("doi", ""))
-    if doi and doi in index["doi"]:
-        return "same_paper", index["doi"][doi]
+    identities = set(version_keys(record, document["metadata"]))
+    for identity in sorted(identities, key=lambda pair: pair[0] != "doi"):
+        if row := index["versions"].get(identity):
+            if identity[0] == "arxiv" and row["doi"] and any(kind == "doi" for kind, _ in identities):
+                return "possible", row
+            return "same_paper", row
     title = title_key(record.get("title", ""))
     year = record.get("year")
     if title and (title, year) in index["title_year"]:
@@ -353,7 +360,7 @@ def inspect_bundle(library, path):
                     "error": str(error),
                 })
                 continue
-            status, row = _match(document["record"], entry["key"], index)
+            status, row = _match(document, entry["key"], index)
             documents.append(_inspect_document(document, entry, status, row))
             counts[status] += 1
     return {
@@ -483,7 +490,7 @@ def import_bundle(library, path, resolutions=None):
             entry = item["entry"]
             key = entry["key"]
             try:
-                status, row = _match(item["document"]["record"], key, index)
+                status, row = _match(item["document"], key, index)
                 choice = resolutions.get(key)
                 if choice and (not row or choice["id"] != row["id"] or choice["revision"] != row["revision"]):
                     raise ValueError("revision_conflict: inspect the bundle again.")

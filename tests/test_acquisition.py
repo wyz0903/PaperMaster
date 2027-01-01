@@ -3,11 +3,11 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlparse
 
-from skill.scripts.find_papers import access, paper, search_url
-from skill.scripts.verify_papers import compare, crossref, verify
+from papermaster.find_papers import access, paper, search_url
+from papermaster.verify_papers import compare, crossref, verify
 
 
 class AcquisitionTests(unittest.TestCase):
@@ -88,11 +88,12 @@ class VerificationTests(unittest.TestCase):
         self.assertEqual(compare(self.record, [dict(self.candidate, authors=[])])["status"], "review")
 
     def test_preview_and_revision_conflict(self):
-        with patch("skill.scripts.verify_papers.lookup", return_value=[self.candidate]), \
-                patch("skill.scripts.verify_papers.command", return_value=self.record) as command:
-            verify(["papermaster"], "0001", False)
-            self.assertEqual(command.call_count, 1)
-            command.side_effect = [self.record, ValueError("revision_conflict")]
+        library = Mock()
+        library.get.return_value = self.record
+        with patch("papermaster.verify_papers.lookup", return_value=[self.candidate]):
+            verify(library, "0001", False)
+            library.update.assert_not_called()
+            library.update.side_effect = ValueError("revision_conflict")
             with self.assertRaisesRegex(ValueError, "revision_conflict"):
-                verify(["papermaster"], "0001", True)
-            self.assertEqual(command.call_args.args[-2:], ("--revision", "1"))
+                verify(library, "0001", True)
+            library.update.assert_called_once_with("0001", {"venue": "Robotics"}, 1)

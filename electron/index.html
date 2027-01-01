@@ -56,6 +56,8 @@
           <h3>没有匹配的文献</h3>
           <p>换个关键词，或清除当前筛选条件。</p>
           <button id="first-import" class="button primary" hidden>导入 PDF</button>
+          <button id="first-skill" class="button" hidden>连接智能体</button>
+          <button id="first-access" class="button" hidden>学校访问</button>
           <button id="clear-search" class="button" hidden>查看全部文献</button>
         </div>
       </div>
@@ -203,12 +205,16 @@
   <dialog id="access-dialog" class="share-dialog" aria-labelledby="access-title">
     <header class="share-header">
       <h2 id="access-title">学校访问</h2>
-      <p class="share-description">首次使用请安装扩展，再通过学校登录。下载时优先复用浏览器中的访问权限。</p>
+      <p class="share-description">公开全文可直接下载。需要学校订阅时，请连接浏览器扩展并登录出版平台。</p>
     </header>
     <form id="access-form" class="share-body" autocomplete="off">
       <div class="access-row">
         <label>浏览器<select id="access-browser" autofocus><option value="edge">Microsoft Edge</option><option value="chrome">Google Chrome</option></select></label>
         <button id="access-install" class="button" type="button">安装或更新浏览器组件</button>
+      </div>
+      <div class="access-row">
+        <span id="connection-result" class="share-description" role="status"></span>
+        <button id="access-check" class="button" type="button">检测连接</button>
       </div>
       <p id="install-result" class="share-description" role="status" hidden></p>
       <label>学校名称<input id="institution" list="institutions" placeholder="选择或填写学校名称" maxlength="160"></label>
@@ -239,7 +245,7 @@
         <div><dt>技能包</dt><dd id="skill-package"></dd></div>
         <div><dt>可执行文件</dt><dd id="skill-executable"></dd></div>
       </dl>
-      <p class="skill-note">将下面的说明复制给智能体。调研时可结合学术网站和本机文献库检索，优先导入已下载的论文。可在应用菜单的“学校访问”中配置浏览器和学校名称。</p>
+      <p class="skill-note">安装时已勾选技能的用户只需重启智能体客户端。其他用户可将下方说明复制给智能体。公开全文下载无需额外安装 Python 或浏览器扩展。</p>
       <pre id="skill-instructions" class="skill-instructions"></pre>
     </div>
     <footer class="share-footer">

@@ -5,6 +5,7 @@ root = Path(SPECPATH).parent
 models = root / '.build' / 'retrieval-models'
 resources = [(str(models / name), 'retrieval-models') for name in (
     'encoder.json', 'encoder.onnx', 'reranker.json', 'reranker.onnx', 'LICENSE-BGE.txt', 'LICENSE-MiniLM.txt')]
+resources.append((str(root / 'browser' / 'extension' / 'platforms.json'), 'browser/extension'))
 resources.append((str(root / 'packaging' / 'retrieval-models.md'), 'retrieval-models'))
 a = Analysis(
     [str(root / 'run.py')],
@@ -15,5 +16,5 @@ a = Analysis(
               'scipy', 'pandas', 'torch', 'fontTools', 'PIL', 'lxml', 'brotli', 'brotlicffi'],
 )
 pyz = PYZ(a.pure)
-agent = EXE(pyz, a.scripts, [], exclude_binaries=True, name='papermaster-agent', console=True)
+agent = EXE(pyz, a.scripts, [], exclude_binaries=True, name='papermaster', console=True)
 collection = COLLECT(agent, a.binaries, a.datas, name='papermaster-agent')

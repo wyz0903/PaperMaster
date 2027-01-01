@@ -7,7 +7,7 @@ import struct
 import sys
 
 from browser.install import ORIGIN, install
-from skill.scripts import find_papers, school_login
+from papermaster import find_papers, school_login
 
 
 def import_download(filename):
@@ -79,7 +79,8 @@ def main():
         request = receive()
         if request.get("type") == "watch" and re.fullmatch("[0-9a-f-]{36}", request.get("owner", "")):
             from browser.collection import watch
-            watch(request["owner"], send, receive, request.get("institutionalSignIn") is True)
+            watch(request["owner"], send, receive, request.get("institutionalSignIn") is True,
+                  "chrome" if request.get("browser") == "chrome" else "edge")
         else:
             send(respond(request))
     except (EOFError, BrokenPipeError):

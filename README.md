@@ -1,18 +1,20 @@
-# PaperMaster 1.8.0
+# PaperMaster 1.9.0
 
 PaperMaster is a personal scientific knowledge base for research agents. One local Windows library serves multiple research projects. The Simplified Chinese desktop and the command line use the same catalog and physical page text for reading and retrieval.
 
 ## Install
 
-Run [PaperMaster-1.8.0-win-x64-setup.exe](https://github.com/wyz0903/PaperMaster/releases/download/v1.8.0/PaperMaster-1.8.0-win-x64-setup.exe) on 64-bit Windows. The default installation directory is `%LOCALAPPDATA%\Programs\PaperMaster`. The installer includes the desktop, command line, offline retrieval and page layout models and the [portable agent skill](https://github.com/wyz0903/PaperMaster/releases/download/v1.8.0/papermaster.skill). A new installation creates a personal library under `%USERPROFILE%\PaperMasterLibrary`.
+Run `PaperMaster-1.9.0-win-x64-setup.exe` from the local release directory on 64-bit Windows. See [published releases](https://github.com/wyz0903/PaperMaster/releases) for distributions. The installer adds the command to your Windows user search path. Select Codex or Claude Code to install or update the skill. Restart terminals and agent clients after installation. The desktop, command line and public downloads run without a separate Python installation. The default installation directory is `%LOCALAPPDATA%\Programs\PaperMaster`. The installer includes the desktop, command line, offline retrieval and page layout models and the portable agent skill. A new installation creates a personal library under `%USERPROFILE%\PaperMasterLibrary`.
+
+Uninstalling removes unchanged skill files from skill directories created by the installer. It preserves edited files, manually installed skills and your library.
 
 Before upgrading, use the installed version to run `papermaster library backup --output DIRECTORY` to a separate empty directory.
 
-**Upgrading from PaperMaster 1.0.0** requires a separate library. Version 1.8.0 cannot open a schema 4 library. Keep the original directory, set `PAPERMASTER_LIBRARY` to a new empty directory before launching the application and import the papers you want to keep. Importing the files creates new identifiers and leaves earlier catalog edits and history in the original library.
+**Upgrading from PaperMaster 1.0.0** requires a separate library. Version 1.9.0 cannot open a schema 4 library. Keep the original directory, set `PAPERMASTER_LIBRARY` to a new empty directory before launching the application and import the papers you want to keep. Importing the files creates new identifiers and leaves earlier catalog edits and history in the original library.
 
-PaperMaster 1.8.0 uses database schema 6 and share bundle version 3. The first writable open upgrades schema 5 in one transaction and removes external import paths. Applications that require schema 5 cannot open the upgraded database. Run `papermaster library index` after a large import to complete semantic indexing.
+PaperMaster 1.9.0 uses database schema 6 and share bundle version 3. The first writable open upgrades schema 5 in one transaction and removes external import paths. Applications that require schema 5 cannot open the upgraded database. Run `papermaster library index` after a large import to complete semantic indexing.
 
-Open the desktop Help menu for the skill package and installation instructions. The command-line executable is `<InstallDir>\resources\papermaster-agent\papermaster-agent.exe`. PowerShell can invoke it through `& $env:PAPERMASTER_EXE`. The [command reference](docs/agent-usage.md) uses `papermaster` for the same executable.
+Open the desktop Help menu for the skill package and installation instructions. The command-line executable is `<InstallDir>\resources\papermaster-agent\papermaster.exe`. PowerShell can invoke it through `& $env:PAPERMASTER_EXE`. The [command reference](docs/agent-usage.md) uses `papermaster` for the same executable.
 
 ## Work with the library
 
@@ -31,15 +33,15 @@ Open the desktop Help menu for the skill package and installation instructions. 
 | Exchange papers | Choose the share bundle submenu under File | `share export`, `share import` |
 | Recover the library | Use the command line for separate snapshots | `library backup`, `library restore` |
 
-The Windows installer includes the [PaperMaster browser extension](browser/README.md) and its local host. Use **School access** to install the components for Microsoft Edge or Google Chrome. Enable the unpacked extension in the selected browser profile. Choose an institution and a publisher for initial sign-in. Review the titles and sources in chat and confirm the list once. The extension and host check each file, import matching papers and report each outcome. PaperMaster closes an Edge session it started when the queue is empty and the session is still unattended. Existing browser sessions stay open.
+Use `papermaster find "topic"` to search OpenAlex and the [download workflow](skill/references/acquisition.md) to collect public files directly. Only publisher sessions need browser setup. The Windows installer includes the [PaperMaster browser extension](browser/README.md) and its local host. Use **School access** to install the components for Microsoft Edge or Google Chrome. Enable the unpacked extension in the selected browser profile. Choose an institution and a publisher for initial sign-in. Review the titles and sources in chat and confirm the list once. The extension and host check each file, import matching papers and report each outcome. PaperMaster closes an Edge session it started when the queue is empty and the session is still unattended. Existing browser sessions stay open.
 
 The [supported platforms](browser/README.md#supported-article-platforms) include IEEE Xplore, ScienceDirect, Springer Nature Link, Nature, Wiley Online Library, ACM Digital Library, ACS Publications, Taylor & Francis Online and SAGE Journals. The first five support institutional sign-in links. Other platforms reuse existing browser access. Only Zhejiang University of Technology has a built-in account form integration.
 
 Use the agent skill only for academic literature tasks. General searches, software maintenance and unrelated file downloads do not require a paper search.
 
-Prefer the final publication, followed by Early Access, the accepted manuscript and finally a preprint. To verify public bibliographic records, run `python scripts/verify_papers.py ID...` from the installed skill directory. The [verification guide](docs/agent-usage.md#verify-and-correct-an-import) describes the Crossref and DataCite comparisons and optional updates to empty fields.
+Prefer the final publication, followed by Early Access, the accepted manuscript and finally a preprint. To verify public bibliographic records, run `papermaster verify ID...`. The [verification guide](docs/agent-usage.md#verify-and-correct-an-import) describes the Crossref and DataCite comparisons and optional updates to empty fields.
 
-The [acquisition guide](skill/references/acquisition.md) covers public search, subscription access and import. The optional Python 3 search helper sends public queries to OpenAlex. The agent can also use scholarly web searches directly. It favors importing verified full texts during the task and reporting inaccessible papers for the user to decide.
+The [acquisition guide](skill/references/acquisition.md) covers public search, subscription access and import. The agent can also use scholarly web searches directly. It favors importing verified full texts during the task and reporting inaccessible papers for the user to decide.
 
 For new imports, PaperMaster compares the article heading and byline with embedded publication data. It extracts the title, authors, publication year, journal or conference and labeled keywords where available. Values supplied at import take precedence. Review the field sources using `show ID --fields metadata`. Importing an identical file preserves the existing record.
 

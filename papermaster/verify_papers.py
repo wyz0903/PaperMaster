@@ -1,21 +1,12 @@
 """Compare selected PaperMaster records with public registration metadata."""
-import argparse
 import html
 import json
-import os
-from pathlib import Path
 import re
-import subprocess
-import sys
-import tempfile
 import unicodedata
 from urllib.error import HTTPError
 from urllib.parse import quote, urlencode
 
-if __package__:
-    from .paper_network import fetch_bytes
-else:
-    from paper_network import fetch_bytes
+from .paper_network import fetch_bytes
 
 
 def key(text):
@@ -109,42 +100,23 @@ def compare(record, candidates):
     return {**report, "status": "can_fill"}
 
 
-def command(executable, *arguments):
-    result = subprocess.run([*executable, *arguments], capture_output=True, encoding="utf-8")
-    if result.returncode:
-        raise ValueError(result.stderr.strip() or result.stdout.strip())
-    return json.loads(result.stdout)
-
-
-def verify(executable, document, apply_missing):
+def verify(library, document, apply_missing):
     fields = "title,authors,year,doi,venue,version_type,revision,status"
-    record = command(executable, "show", document, "--fields", fields)
+    record = library.get(document, fields)
     if record["status"] != "active":
         raise ValueError("Select an active paper.")
     report = compare(record, lookup(record))
     if apply_missing and report["status"] == "can_fill":
-        with tempfile.TemporaryDirectory() as folder:
-            changes = Path(folder) / "changes.json"
-            changes.write_text(json.dumps(report["missing"], ensure_ascii=False), encoding="utf-8")
-            updated = command(executable, "update", document, "--changes", changes,
-                              "--revision", str(record["revision"]))
+        updated = library.update(document, report["missing"], record["revision"])
         report.update(status="filled", updated_revision=updated["revision"])
     return report
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("documents", nargs="+", help="Local document identifiers. Queries the digital object identifier or the title if absent.")
-    parser.add_argument("--library", help="PaperMaster library directory")
-    parser.add_argument("--apply-missing", action="store_true", help="Fill empty fields on unedited journal articles with matching identifiers and titles")
-    args = parser.parse_args()
-    executable = [os.environ.get("PAPERMASTER_EXE") or "papermaster"]
-    if args.library:
-        executable.extend(["--library", args.library])
+def verify_records(library, args):
     failed = False
     for document in dict.fromkeys(args.documents):
         try:
-            report = verify(executable, document, args.apply_missing)
+            report = verify(library, document, args.apply_missing)
         except (OSError, ValueError, KeyError, IndexError) as error:
             failed = True
             report = {"id": document, "status": "error", "reason": str(error)}
@@ -153,8 +125,3 @@ def main():
                 break
         print(json.dumps(report, ensure_ascii=False), flush=True)
     return int(failed)
-
-
-if __name__ == "__main__":
-    sys.stdout.reconfigure(encoding="utf-8")
-    sys.exit(main())

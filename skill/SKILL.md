@@ -3,7 +3,7 @@ name: papermaster
 description: Use only for academic tasks that require scholarly papers or management of a research literature library. Find, read, download or import academic papers, review related studies, check research novelty and verify scholarly citations. 仅用于学术文献任务，包括论文检索、论文下载、论文精读、文献综述、学术引用核对和学术文献库管理。
 ---
 
-# PaperMaster 1.8.0
+# PaperMaster 1.9.0
 
 First check whether the user's goal requires academic literature. Skip PaperMaster and paper searches for unrelated tasks, including software development, troubleshooting, releases, general web searches and ordinary file downloads. Mentions of research, references, a library or the PaperMaster project alone do not trigger a search. In mixed requests, use this skill only for the academic literature portion.
 
@@ -15,9 +15,9 @@ Run `papermaster` from any project or `& $env:PAPERMASTER_EXE` in PowerShell. Ch
 
 ## Find and collect papers
 
-For a download request, run `python scripts/download_papers.py submit selected.json` from the installed skill directory to prepare one draft. Show its count, titles and sources in this chat. Ask once for approval to download and import that list. Wait for the user's explicit reply.
+For a download request, run `papermaster download submit selected.json` to prepare one draft. Show its count, titles and sources in this chat. Ask once for approval to download and import that list. Wait for the user's explicit reply.
 
-Only after approval, run `python scripts/download_papers.py confirm BATCH` with the exact `batch` value returned for the reviewed draft. The browser works in the background without a second prompt. On refusal or changes, use `python scripts/download_papers.py cancel BATCH`. Prepare a new draft for any revised list and let the user review it. Check `python scripts/download_papers.py status BATCH` for approved downloads until completion. Verify the per-paper results and managed records. See the [full-text acquisition guide](references/acquisition.md).
+Only after approval, run `papermaster download confirm BATCH` with the exact `batch` value returned for the reviewed draft. Independent files transfer in the background without a browser. Only publisher sessions require the optional extension. On refusal or changes, use `papermaster download cancel BATCH`. Prepare a new draft for any revised list and let the user review it. Check `papermaster download status BATCH` while the state is `public`, `queued`, `running` or `resuming`. On `paused`, stop polling and report the completed papers, `instruction` and `recovery`. Resume the same approved list after access returns. Cancel pending work if the user asks to stop. Verify the per-paper results and managed records. See the [full-text acquisition guide](references/acquisition.md).
 
 Use background transfers only. Leave the user's tabs, keyboard and clipboard untouched. Use the configured browser session for the [supported publishers](references/acquisition.md#confirm-one-list-in-chat). The desktop School access settings control institutional sign-in. Leave verification challenges to the user. Follow the [recovery steps](references/acquisition.md#resume-after-sign-in) for interrupted downloads. Use authorized sources and keep credentials out of messages, arguments and files.
 
@@ -25,7 +25,7 @@ Prefer the final publication, followed by Early Access, the accepted manuscript 
 
 Prefer importing verified full texts during the task, including papers downloaded for a review. Use `papermaster import FILE...` and check the returned identifiers. Work from the managed copies so project folders stay clear. Honor requests for links only, no downloads or no library changes.
 
-For online bibliographic checks, run `python scripts/verify_papers.py ID...` from the installed skill directory. This compares selected records with public registration data. Review [identity, version and field differences](references/agent-usage.md#verify-and-correct-an-import) before applying changes.
+For online bibliographic checks, run `papermaster verify ID...`. This compares selected records with public registration data. Review [identity, version and field differences](references/agent-usage.md#verify-and-correct-an-import) before applying changes.
 
 Account for new and reused papers in the result. For missing full texts, give the publication link, the access obstacle and the choices available to the user. Leave the next step to them.
 
@@ -38,4 +38,6 @@ Account for new and reused papers in the result. For missing full texts, give th
 - For an exact lookup, run `papermaster search "terms" --phrase --fields title,year,page`. Use `papermaster show ID --fields title,abstract,revision` for the record.
 - For a result with several conditions, check both the measurement and its protocol. Retrieve any missing detail within the paper. Check `text_source` and verify recognized text, numbers and symbols against the original page.
 - After import, check `show ID --fields title,authors,year,venue,doi,abstract,revision` against the article heading and issue information. Use `read ID --first 1` or `view ID --page 1` and follow any cover sheet to the article. For a verified catalog error, use `update ID --changes FILE.json --revision REV` with just the corrected fields. Read back the result. Reimporting identical content preserves the existing record.
+- Use only the authors' abstract from the same version of the work. Check the full text and the publisher or repository record. Leave the abstract empty when the authors supplied none.
+- Use revision history for routine catalog corrections. Before creating a database backup, check whether an existing restore point covers the task. After verifying the changes and the retained restore point, recycle only task backups confirmed to be redundant. Preserve user-created backups, active databases, indexes and managed papers.
 - For conflicting dates, incomplete author lists, edits and recovery, consult the [command reference](references/agent-usage.md).

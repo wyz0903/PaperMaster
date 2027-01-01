@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from difflib import SequenceMatcher
 import hashlib
 import json
 import os
@@ -136,6 +137,94 @@ def primary_doi(record):
     if value.startswith("10.48550/arxiv.") and provenance.get("relation") == "related_version" and venue and "arxiv" not in venue.casefold():
         return ""
     return value
+
+
+def version_keys(record, metadata):
+    """Identify versions independently of the title printed on each copy."""
+    primary = doi_key(record.get("doi") or "")
+    identifiers = [primary]
+    provenance = metadata.get("doi_source")
+    if isinstance(provenance, dict) and provenance.get("relation") == "related_version":
+        identifiers.append(metadata.get("doi", ""))
+    evidence = metadata.get("metadata_evidence")
+    if isinstance(evidence, dict) and isinstance(evidence.get("arxiv"), dict):
+        identifiers.append("10.48550/arxiv." + str(evidence["arxiv"].get("identifier", "")))
+    for url in metadata.get("source_urls") or []:
+        if not isinstance(url, str):
+            continue
+        match = re.fullmatch(r"https?://(?:www\.|export\.)?arxiv\.org/(?:abs|pdf)/(\d{4}\.\d{4,5})(?:v\d+)?(?:\.pdf)?(?:[?#].*)?", url, re.I)
+        if match:
+            identifiers.append("10.48550/arxiv." + match[1])
+        elif re.match(r"https?://(?:dx\.)?doi\.org/", url, re.I):
+            identifiers.append(re.split(r"[?#]", url)[0])
+        elif match := re.fullmatch(r"https?://[^?#]+/doi/(?:(?:abs|full|pdf|epdf)/)?(10\.\d{4,9}/[^?#]+)(?:[?#].*)?", url, re.I):
+            identifiers.append(match[1])
+    for value in identifiers:
+        if not isinstance(value, str):
+            continue
+        doi = doi_key(value)
+        arxiv = re.fullmatch(r"10\.48550/arxiv\.(\d{4}\.\d{4,5})(?:v\d+)?", doi)
+        if arxiv:
+            yield "arxiv", arxiv[1]
+        elif (not primary or doi == primary) and not doi.startswith("10.48550/arxiv.") and re.fullmatch(r"10\.\d{4,9}/\S+", doi):
+            yield "doi", doi
+
+
+def byline_key(authors):
+    if len(authors) < 2:
+        return
+    names = tuple(sorted(title_key(" ".join(reversed(name.split(",")))) for name in authors))
+    if all(names) and len(set(names)) > 1:
+        return names
+
+
+def matching_abstract(first, second):
+    if min(len(first.strip()), len(second.strip())) < 300:
+        return False
+    if title_key(first) == title_key(second):
+        return True
+    words = re.findall(r"\w+", normalize(first))
+    other = re.findall(r"\w+", normalize(second))
+    return min(len(words), len(other)) >= 50 and SequenceMatcher(None, words, other).ratio() >= 0.93
+
+
+def version_aliases(db):
+    """An earlier copy in the recycle bin still identifies its retained version."""
+    for row in db.execute("""SELECT coalesce(canonical_id,id) AS retained,doi,
+            json_object('source_urls', metadata -> 'source_urls', 'doi_source', metadata -> 'doi_source',
+                        'doi', metadata -> 'doi', 'metadata_evidence', metadata -> 'metadata_evidence') AS metadata
+            FROM documents WHERE status='active' OR canonical_id IS NOT NULL"""):
+        for key in version_keys(dict(row), json.loads(row["metadata"])):
+            yield key, row["retained"]
+
+
+def retained_version(db, record):
+    keys = set(version_keys(record, record))
+    matches = {identifier for key, identifier in version_aliases(db) if key in keys} if keys else set()
+    abstract = record.get("abstract", "")
+    if not matches and len(abstract) >= 300 and (authors := byline_key(record.get("authors", []))):
+        for candidate in db.execute("""SELECT id,authors,abstract FROM documents
+                WHERE status='active' AND length(abstract)>=300 AND json_array_length(authors)=?""",
+                                    (len(record["authors"]),)):
+            if byline_key(json.loads(candidate["authors"])) == authors and matching_abstract(abstract, candidate["abstract"]):
+                matches.add(candidate["id"])
+    if len(matches) != 1:
+        return
+    row = db.execute("""SELECT id,doi,version_type,file_path,file_sha256,metadata FROM documents
+                        WHERE id=? AND status='active'""", (matches.pop(),)).fetchone()
+    if not row or not row["file_path"]:
+        return
+    # Never use a shared preprint to collapse distinct publisher records.
+    saved_keys = set(version_keys(dict(row), json.loads(row["metadata"])))
+    if any(kind == "doi" and (kind, value) not in saved_keys for kind, value in keys):
+        return
+    if keys and not keys & saved_keys and any(kind == "arxiv" for kind, _ in saved_keys):
+        return
+    ranks = {"preprint": 1, "accepted": 2, "early access": 3, "published": 4, "published version": 4}
+    incoming = ranks.get(record.get("version_type"))
+    saved = ranks.get(row["version_type"])
+    if saved == 4 or (saved and incoming and saved >= incoming):
+        return row
 
 
 def metadata_text(record):
@@ -634,7 +723,7 @@ class Library:
             self._document_fingerprint(row)
             return {"id": row["id"], "created": False, "status": row["status"]}
 
-    def add(self, record, pages=(), *, metadata=None, file_sha256=""):
+    def add(self, record, pages=(), *, metadata=None, file_sha256="", check_versions=False):
         record = strip_organization_fields(record)
         snapshot = without_local_paths(strip_organization_fields(metadata) if metadata is not None else record)
         if record.get("file_path") and not MANAGED_PDF.fullmatch(record["file_path"]):
@@ -650,6 +739,11 @@ class Library:
                 existing = self._existing_pdf(db, fingerprint)
                 if existing:
                     return existing
+            if check_versions:
+                retained = retained_version(db, record)
+                if retained:
+                    self._document_fingerprint(retained)
+                    return {"id": retained["id"], "created": False, "status": "active", "match": "version"}
             if db.execute("SELECT 1 FROM documents WHERE id=?", (identifier,)).fetchone():
                 return {"id": identifier, "created": False}
             db.execute("INSERT INTO documents(id,title,authors,year,doi,venue,abstract,metadata,file_path,file_sha256,title_key,version_type,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -728,7 +822,7 @@ class Library:
             staged.rename(target)
             result = None
             try:
-                result = self.add(record, pages, file_sha256=fingerprint)
+                result = self.add(record, pages, file_sha256=fingerprint, check_versions=True)
             finally:
                 if not result or not result["created"]:
                     target.unlink(missing_ok=True)
@@ -806,12 +900,17 @@ class Library:
     def duplicates(self):
         with self.connect() as db:
             rows = db.execute("SELECT id,title,authors,doi,venue,year,version_type,title_key,metadata FROM documents WHERE status='active' ORDER BY title,id").fetchall()
+            aliases = {}
+            for key, identifier in version_aliases(db):
+                aliases.setdefault(identifier, set()).add(key)
         groups = {}
         for row in rows:
-            translated = json.loads(row["metadata"]).get("title_en", "")
+            metadata = json.loads(row["metadata"])
+            translated = metadata.get("title_en", "")
             candidate = {key: value for key, value in dict(row).items() if key != "metadata"}
             candidate["authors"] = json.loads(row["authors"])
-            for kind, key in (("title", row["title_key"]), ("title", title_key(translated)), ("doi", row["doi"])):
+            for kind, key in (("title", row["title_key"]), ("title", title_key(translated)),
+                              *sorted(aliases.get(row["id"], ()))):
                 if key:
                     members = groups.setdefault((kind, key), {})
                     members[row["id"]] = candidate

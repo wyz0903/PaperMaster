@@ -161,9 +161,25 @@ class BibliographyTests(unittest.TestCase):
         result = self.library.get(identifier)
         self.assertEqual(result["venue"], "arXiv")
         self.assertEqual(result["year"], 2024)
+        self.assertEqual(result["version_type"], "preprint")
+        self.assertEqual(result["metadata"]["source_urls"], ["https://arxiv.org/abs/2211.12345"])
         self.assertEqual(result["metadata"]["metadata_evidence"]["year"]["source"], "preprint_version")
         self.assertEqual(self.library.search("传感器漂移", scope="metadata", phrase=True)["total"], 1)
         self.assertNotIn("keywords", result["metadata"]["metadata_evidence"])
+
+    def test_identifier_evidence_preserves_supplied_publisher_and_source(self):
+        with pymupdf.open() as pdf:
+            page = pdf.new_page()
+            page.insert_text((36, 80), "Control of Elastic Couplings", fontsize=19)
+            page.insert_text((36, 140), "arXiv: 2211.12345v3 [cs.RO] 14 May 2024")
+            page.insert_text((36, 170), "https://doi.org/10.1234/Example")
+            _, fields = extract_pdf(pdf.tobytes(), supplied={"venue": "Journal of Control",
+                "source_urls": ["https://example.org/publication"], "version_type": "published"})
+        self.assertEqual(fields["metadata_evidence"]["arxiv"]["identifier"], "2211.12345")
+        self.assertEqual(fields["doi"], "10.1234/example")
+        self.assertNotIn("source_urls", fields)
+        self.assertNotIn("version_type", fields)
+        self.assertNotIn("venue", fields)
 
     def test_cross_page_chinese_text_retains_original_positions(self):
         text = "在多种外部环境下通过变负载测试发现，轨迹跟\n踪 误差随着负载变化而"

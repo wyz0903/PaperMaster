@@ -428,6 +428,7 @@ async function openAccessDialog() {
   updateLoginHelp();
   $('access-browser').setCustomValidity('');
   $('access-dialog').showModal();
+  checkConnection();
 }
 
 $('access').onclick = () => run(openAccessDialog);
@@ -439,15 +440,28 @@ $('access-form').oninput = () => {
 async function setupAccess(action, button, result) {
   button.disabled = true;
   result.hidden = false;
-  result.textContent = action === 'install' ? '正在安装浏览器组件…' : '请在 Windows 凭据窗口填写学校账号。';
+  result.textContent = { install: '正在安装浏览器组件…', account: '请在 Windows 凭据窗口填写学校账号。', check: '正在检测连接…' }[action];
   try {
-    result.textContent = await api.setupAccess(action, { browser: $('access-browser').value, institution: $('institution').value });
+    const browser = $('access-browser').value;
+    const message = await api.setupAccess(action, { browser, institution: $('institution').value });
+    if (browser === $('access-browser').value) result.textContent = message;
+    if (action === 'install') checkConnection();
   } catch (error) {
     result.textContent = error.message.replace(/^.*Error: /, '');
   } finally {
     button.disabled = false;
   }
 }
+function checkConnection() {
+  return setupAccess('check', $('access-check'), $('connection-result'));
+}
+$('access-check').onclick = checkConnection;
+$('access-browser').onchange = () => {
+  $('install-result').hidden = true;
+  checkConnection();
+};
+$('first-skill').onclick = () => run(openSkillDialog);
+$('first-access').onclick = () => run(openAccessDialog);
 $('access-install').onclick = () => setupAccess('install', $('access-install'), $('install-result'));
 $('access-account').onclick = () => setupAccess('account', $('access-account'), $('account-result'));
 $('access-form').onsubmit = async event => {
@@ -710,7 +724,7 @@ async function refresh(mode = 'reload') {
   $('empty').querySelector('h3').textContent = emptyLibrary ? '导入第一篇文献' : '没有匹配的文献';
   $('empty').querySelector('p').textContent = emptyLibrary ? '将 PDF 拖到这里，即可建立可检索的本地文献库。' : '换个关键词，或清除当前筛选条件。';
   $('clear-search').hidden = emptyLibrary;
-  $('first-import').hidden = !emptyLibrary;
+  $('first-import').hidden = $('first-skill').hidden = $('first-access').hidden = !emptyLibrary;
   syncVisibleSelection();
   state.sequence++;
   const current = state.results.get(state.selected?.id);

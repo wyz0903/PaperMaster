@@ -2,10 +2,13 @@
 import base64
 from contextlib import closing
 import io
+import json
 from itertools import permutations
 import os
 from pathlib import Path
+import shutil
 import sqlite3
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -15,7 +18,7 @@ import pymupdf
 
 from browser import collection, host
 from papermaster.library import Library
-from skill.scripts import download_papers, paper_network
+from papermaster import download_papers, paper_network
 
 
 def document(title):
@@ -29,6 +32,104 @@ def document(title):
 FIRST = {"title": "First selected paper", "url": "https://example.org/first.pdf"}
 SECOND = {"title": "Second selected paper", "publication": "https://ieeexplore.ieee.org/document/123456/",
           "open_copies": [{"kind": "file", "url": "https://example.edu/second.pdf"}]}
+
+
+class PublicDownloadTests(unittest.TestCase):
+    def setUp(self):
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        self.root = Path(folder) / "selected library"
+        self.enterContext(patch.dict(os.environ, LOCALAPPDATA=folder, APPDATA=folder,
+                                     PAPERMASTER_LIBRARY=str(Path(folder) / "default")))
+        self.fetch = self.enterContext(patch.object(collection, "fetch_bytes", return_value=document(FIRST["title"])))
+        self.edge = self.enterContext(patch.object(download_papers, "start_edge"))
+        self.worker = self.enterContext(patch("subprocess.Popen"))
+
+    def test_public_worker_only_starts_after_approval_and_keeps_library(self):
+        batch = download_papers.submit([FIRST], self.root)["batch"]
+        collection.process_public(batch)
+        self.fetch.assert_not_called()
+        for _ in range(2):
+            self.assertEqual(download_papers.decide(batch, "confirm")["state"], "public")
+        self.worker.assert_called_once()
+        collection.process_public(batch)
+        self.edge.assert_not_called()
+        result = download_papers.status(batch)
+        self.assertEqual(result["state"], "complete")
+        self.assertEqual(result["papers"][0]["status"], "imported")
+        self.assertEqual(Library(self.root).stats()["active_documents"], 1)
+        self.assertFalse((self.root.parent / "default").exists())
+
+    def test_public_publisher_file_and_repository_fallback_need_no_browser(self):
+        link = "https://link.springer.com/content/pdf/10.1007/sample.pdf"
+        paper = {"title": FIRST["title"], "url": link}
+        batch = download_papers.submit([paper, SECOND])["batch"]
+        self.fetch.side_effect = [document(FIRST["title"]), document(SECOND["title"])]
+        download_papers.decide(batch, "confirm")
+        collection.process_public(batch)
+        self.assertEqual(download_papers.status(batch)["state"], "complete")
+        self.assertEqual(self.fetch.call_args_list[0].args[0], link)
+        self.edge.assert_not_called()
+
+    def test_missing_components_pause_on_confirmation_until_connected(self):
+        batch = download_papers.submit([dict(SECOND, open_copies=[])])["batch"]
+        report = download_papers.decide(batch, "confirm")
+        self.assertEqual((report["state"], report["phase"]), ("paused", "queued"))
+        self.assertIn("School access", report["instruction"])
+        self.assertIn(batch, report["recovery"])
+        self.assertEqual(download_papers.resume(batch)["state"], "paused")
+        self.worker.assert_not_called()
+        self.edge.assert_not_called()
+        collection.watch("profile", lambda event: None, lambda: {})
+        self.assertEqual(download_papers.resume(batch)["state"], "queued")
+        self.assertEqual(download_papers.decide(batch, "cancel")["state"], "cancelled")
+
+    def test_mixed_batch_pauses_immediately_after_public_work_and_can_resume(self):
+        batch = download_papers.submit([dict(SECOND, open_copies=[]), FIRST])["batch"]
+        download_papers.decide(batch, "confirm")
+        collection.process_public(batch)
+        self.edge.assert_not_called()
+        report = download_papers.status(batch)
+        self.assertEqual(report["state"], "paused")
+        self.assertFalse(report["connected"])
+        self.assertEqual(report["completed"], 1)
+        self.assertEqual(report["papers"][1]["status"], "imported")
+        manifest = self.root.parent / "PaperMaster/browser-host/host.json"
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text("{}")
+        self.assertEqual(download_papers.resume(batch)["state"], "queued")
+        self.edge.assert_called_once_with(batch)
+        with closing(download_papers.queue()) as db, db:
+            db.execute("UPDATE batches SET updated=unixepoch()-8")
+        self.assertEqual(download_papers.status(batch)["state"], "paused")
+        self.assertEqual(download_papers.resume(batch)["state"], "queued")
+        collection.watch("profile", lambda event: None, lambda: {}, browser="chrome")
+        self.assertTrue(download_papers.connected("chrome"))
+        self.assertFalse(download_papers.connected("edge"))
+        self.assertEqual(download_papers.decide(batch, "cancel")["state"], "cancelled")
+        self.assertEqual(download_papers.status(batch)["completed"], 1)
+        self.fetch.assert_called_once()
+
+    def test_connected_queue_and_active_transfers_keep_their_time_limits(self):
+        batch = download_papers.submit([dict(SECOND, open_copies=[])])["batch"]
+        collection.watch("profile", lambda event: None, lambda: {})
+        self.assertEqual(download_papers.decide(batch, "confirm")["state"], "queued")
+        for state, age, expected in (("queued", 10, "queued"), ("queued", 31, "paused"),
+                                     ("running", 40, "running"), ("public", 40, "public"),
+                                     ("running", 241, "paused"), ("public", 241, "paused")):
+            with closing(download_papers.queue()) as db, db:
+                db.execute("UPDATE batches SET state=?,updated=unixepoch()-?", (state, age))
+            self.assertEqual(download_papers.status(batch)["state"], expected)
+
+    def test_cancellation_during_transfer_stops_remaining_items(self):
+        batch = download_papers.submit([FIRST, dict(FIRST, title="Later")])["batch"]
+        download_papers.decide(batch, "confirm")
+        def cancel(*args, **kwargs):
+            download_papers.decide(batch, "cancel")
+            raise OSError("Interrupted")
+        self.fetch.side_effect = cancel
+        collection.process_public(batch)
+        self.assertEqual(download_papers.status(batch)["state"], "cancelled")
+        self.fetch.assert_called_once()
 
 
 class DownloadTests(unittest.TestCase):
@@ -86,9 +187,12 @@ class DownloadTests(unittest.TestCase):
     def setUp(self):
         folder = self.enterContext(tempfile.TemporaryDirectory())
         self.root = Path(folder) / "library"
-        self.enterContext(patch.dict(os.environ, LOCALAPPDATA=folder, PAPERMASTER_LIBRARY=str(self.root)))
+        self.enterContext(patch.dict(os.environ, LOCALAPPDATA=folder, APPDATA=folder, PAPERMASTER_LIBRARY=str(self.root)))
         self.fetch = self.enterContext(patch.object(collection, "fetch_bytes", return_value=document(FIRST["title"])))
         self.events = []
+        # Exercise the browser protocol with a connected profile, including direct-file fallbacks.
+        self.route = self.enterContext(patch.object(download_papers, "needs_public_worker", return_value=False))
+        self.enterContext(patch.object(download_papers, "connected", return_value=True))
 
     def step(self, *messages, owner="browser", institutional_sign_in=False):
         with closing(sqlite3.connect(download_papers.database())) as db:
@@ -98,7 +202,7 @@ class DownloadTests(unittest.TestCase):
     def test_only_approval_of_a_new_batch_starts_an_absent_edge(self):
         host_file = self.root.parent / "PaperMaster" / "browser-host" / "host.json"
         host_file.parent.mkdir(parents=True)
-        host_file.touch()
+        host_file.write_text(json.dumps({"allowed_origins": [host.ORIGIN]}))
         edge = self.root.parent / "Microsoft" / "Edge" / "Application" / "msedge.exe"
         edge.parent.mkdir(parents=True)
         edge.touch()
@@ -109,7 +213,9 @@ class DownloadTests(unittest.TestCase):
             download_papers.decide(download_papers.submit([SECOND])["batch"], "cancel")
             launch.assert_not_called()
             download_papers.decide(draft, "confirm")
-            self.assertEqual(launch.call_args.args[0], [edge, "--no-startup-window"])
+            profile = self.root.parent / "Microsoft" / "Edge" / "User Data"
+            self.assertEqual(launch.call_args.args[0], [
+                edge, "--headless=new", f"--user-data-dir={profile}", host.ORIGIN + "batch.html#" + draft])
             self.assertEqual(launch.call_args.kwargs["env"]["PAPERMASTER_EDGE_BATCH"], draft)
             self.assertNotEqual(os.environ.get("PAPERMASTER_EDGE_BATCH"), draft)
             download_papers.decide(draft, "confirm")
@@ -128,7 +234,62 @@ class DownloadTests(unittest.TestCase):
             collection.watch("browser", self.events.append, iter([{"type": "poll"}, {}]).__next__)
         completed = [item["batch"] for item in self.events if item.get("state") == "complete"]
         self.assertEqual(completed, [first, second])
-        self.assertEqual(self.events[-2:], [{"type": "idle", "closeEdge": True}, {"type": "idle"}])
+        self.assertEqual(self.events[-2:], [{"type": "idle", "closeEdge": first}, {"type": "idle"}])
+
+    @unittest.skipUnless(os.name == "nt" and os.environ.get("PAPERMASTER_TEST_INSTALLED_EDGE"),
+                         "Requires Edge and the installed PaperMaster native host")
+    def test_installed_edge_imports_and_exits_with_an_isolated_profile(self):
+        tasklist = Path(os.environ["SystemRoot"]) / "System32" / "tasklist.exe"
+        active = subprocess.check_output([tasklist, "/FI", "IMAGENAME eq msedge.exe", "/FO", "CSV", "/NH"],
+                                         creationflags=subprocess.CREATE_NO_WINDOW)
+        if b'"msedge.exe"' in active.lower():
+            self.skipTest("Edge is already running.")
+        folder = self.root.parent
+        self.enterContext(patch.dict(os.environ, APPDATA=str(folder)))
+        connection = folder / "PaperMaster" / "browser-host" / "host.json"
+        connection.parent.mkdir(parents=True)
+        connection.write_text(json.dumps({"allowed_origins": [host.ORIGIN]}))
+        (connection.parent.parent / "preferences.json").write_text('{"access":{"browser":"edge"}}')
+        extension = folder / "extension"
+        shutil.copytree(Path(host.__file__).parent / "extension", extension)
+        worker = extension / "worker.js"
+        content = base64.b64encode(document("Local test article")).decode()
+        worker.write_text("""
+            const localFetch = self.fetch.bind(self);
+            self.fetch = async url => {
+              if (url.startsWith('chrome-extension:')) return localFetch(url);
+              if (url !== 'https://link.springer.com/content/pdf/10.1007/fixture.pdf')
+                throw new Error('Unexpected request');
+              return new Response(Uint8Array.fromBase64('%s'), {headers:{'Content-Type':'application/pdf'}});
+            };
+        """ % content + worker.read_text(encoding="utf-8"), encoding="utf-8")
+        launch = subprocess.Popen
+        processes = []
+
+        def isolated_launch(args, **options):
+            if Path(args[0]).name != "msedge.exe":
+                return launch(args, **options)
+            self.assertIn("--headless=new", args)
+            self.assertIn(f"--user-data-dir={folder / 'Microsoft' / 'Edge' / 'User Data'}", args)
+            args[1:1] = ["--no-first-run", "--proxy-server=http://127.0.0.1:9", f"--load-extension={extension}"]
+            processes.append(launch(args, **options))
+            return processes[0]
+
+        draft = download_papers.submit([{"title": "Local test article", "doi": "10.1007/fixture", "open_copies": []}])
+        with patch("subprocess.Popen", side_effect=isolated_launch):
+            download_papers.decide(draft["batch"], "confirm")
+        self.assertEqual(len(processes), 1)
+        with processes[0] as browser:
+            try:
+                self.assertEqual(browser.wait(timeout=45), 0)
+            finally:
+                if browser.poll() is None:
+                    browser.terminate()
+        paper, = download_papers.status(draft["batch"])["papers"]
+        self.assertEqual(paper["status"], "imported")
+        record = Library(read_only=True).get(paper["id"], fields="title,file_path,page_count")
+        self.assertEqual((record["title"], record["page_count"]), ("Local test article", 1))
+        self.assertTrue((self.root / record["file_path"]).is_file())
 
     def test_existing_edge_and_unrelated_launch_do_not_request_exit(self):
         for launch in ("", "another batch"):
@@ -147,6 +308,23 @@ class DownloadTests(unittest.TestCase):
         with patch.dict(os.environ, PAPERMASTER_EDGE_BATCH=first):
             collection.watch("browser", self.events.append, lambda: {})
         self.assertEqual(self.events[-1], {"type": "idle"})
+
+    def test_denied_and_unavailable_publishers_stop_after_the_first_response(self):
+        items = [{"title": "Paper " + str(i), "doi": doi, "open_copies": []}
+                 for i, doi in enumerate(("10.1002/a", "10.1002/b", "10.1007/a", "10.1007/b"))]
+        batch = download_papers.submit(items)
+        download_papers.decide(batch["batch"], "confirm")
+        for index, code in ((0, 403), (2, 503)):
+            self.step({"article": batch["papers"][index]["urls"][0], "error": f"HTTP {code}",
+                       "institutionalSignIn": "returned"})
+            self.step()
+        result = download_papers.status(batch["batch"])
+        self.assertEqual(result["completed"], 4)
+        self.assertEqual([p["institutional_sign_in"] for p in result["papers"]], [
+            {"onlinelibrary.wiley.com": "returned"}, {}, {"link.springer.com": "returned"}, {}])
+        self.assertEqual(sum(event["type"] == "article" for event in self.events), 2)
+        with self.assertRaises(ValueError):
+            download_papers.resume(batch["batch"])
 
     def test_single_confirmation_persists_across_disconnect_and_reuses_the_file(self):
         batch = download_papers.submit([FIRST, FIRST, SECOND])

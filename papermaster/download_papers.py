@@ -1,5 +1,4 @@
 """Prepare a list, record the user's decision in chat and check each download."""
-import argparse
 from contextlib import closing
 import json
 import os
@@ -8,20 +7,16 @@ import re
 import sqlite3
 import subprocess
 import sys
+import time
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 import uuid
 
-if __package__:
-    from . import find_papers
-    from .paper_network import fetch_bytes, public_host
-else:
-    import find_papers
-    from paper_network import fetch_bytes, public_host
+from . import find_papers
+from .library import library_root
+from .paper_network import fetch_bytes, public_host
 
 
-catalog = Path(__file__).with_name("platforms.json")
-if not catalog.is_file():
-    catalog = Path(__file__).resolve().parents[2] / "browser" / "extension" / "platforms.json"
+catalog = Path(__file__).resolve().parents[1] / "browser" / "extension" / "platforms.json"
 PLATFORMS = json.loads(catalog.read_text(encoding="utf-8"))
 IEEE = "ieeexplore.ieee.org"
 SCIENCE_DIRECT = "www.sciencedirect.com"
@@ -100,6 +95,7 @@ def prepare(item, stopped):
         raise ValueError("Include a title or a digital object identifier for each paper.")
     copies = item.get("open_copies")
     ranked = []
+    public_files = []
     landing = item.get("landing_page") or publication
     article = article_number(landing) or article_number(item.get("url", "")) or item.get("article")
     publisher = publisher_page(landing) or publisher_page(item.get("url", "")) or publisher_page(doi)
@@ -158,6 +154,11 @@ def prepare(item, stopped):
                 article_version = article_version or version
             continue
         if page := publisher_page(url):
+            if (copy.get("kind") == "file" and not urlsplit(url).query
+                    and re.search(r"(?:\.pdf$|/pdf(?:direct)?/|/pdfft$)", url, re.I)):
+                public_host(url)
+                public_files.append(url)
+                ranked.append((find_papers.version_rank(version or "published"), url))
             ranked.append((find_papers.version_rank(version or "published"), page))
             if page == publisher:
                 article_version = article_version or version
@@ -188,10 +189,26 @@ def prepare(item, stopped):
         ranked.append((find_papers.version_rank(article_version or "published"), publisher))
     ranked.sort(key=lambda candidate: candidate[0])
     return {"title": title, "doi": doi, "article": str(article) if article else None,
-            "urls": list(dict.fromkeys(url for _, url in ranked)), "warnings": warnings}
+            "urls": list(dict.fromkeys(url for _, url in ranked)), "warnings": warnings,
+            "public_files": public_files}
 
 
-def submit(items):
+def queue():
+    db = sqlite3.connect(database(), timeout=30)
+    with db:
+        db.execute("""CREATE TABLE IF NOT EXISTS batches(
+            id TEXT PRIMARY KEY, state TEXT, papers TEXT, results TEXT, stopped TEXT, owner TEXT,
+            updated INTEGER, library TEXT)""")
+        if "updated" not in {row[1] for row in db.execute("PRAGMA table_info(batches)")}:
+            db.execute("BEGIN IMMEDIATE")
+            if "updated" not in {row[1] for row in db.execute("PRAGMA table_info(batches)")}:
+                db.execute("ALTER TABLE batches ADD COLUMN updated INTEGER")
+                db.execute("ALTER TABLE batches ADD COLUMN library TEXT")
+                db.execute("UPDATE batches SET updated=unixepoch()")
+    return db
+
+
+def submit(items, library=None):
     if not isinstance(items, list) or not items:
         raise ValueError("Select at least one paper in a JSON array.")
     papers, stopped = [], set()
@@ -202,16 +219,16 @@ def submit(items):
     batch = uuid.uuid4().hex
     path = database()
     path.parent.mkdir(parents=True, exist_ok=True)
-    with closing(sqlite3.connect(path, timeout=60)) as db, db:
-        db.execute("""CREATE TABLE IF NOT EXISTS batches(
-            id TEXT PRIMARY KEY, state TEXT, papers TEXT, results TEXT, stopped TEXT, owner TEXT)""")
-        db.execute("INSERT INTO batches VALUES (?, 'draft', ?, '[]', '[]', NULL)", (batch, json.dumps(papers)))
+    with closing(queue()) as db, db:
+        db.execute("INSERT INTO batches VALUES (?, 'draft', ?, '[]', '[]', NULL, unixepoch(), ?)",
+                   (batch, json.dumps(papers), str(library_root(library))))
     return status(batch)
 
 
 def start_edge(batch):
-    """Start the configured Edge profile without opening a foreground window."""
-    if sys.platform != "win32" or not (database().parent / "browser-host" / "host.json").is_file():
+    """Keep the installed extension awake with a tab owned by this launch."""
+    manifest = database().parent / "browser-host" / "host.json"
+    if sys.platform != "win32" or not manifest.is_file():
         return
     if find_papers.access().get("browser") != "edge":
         return
@@ -225,31 +242,82 @@ def start_edge(batch):
             continue
         edge = Path(os.environ[variable]) / "Microsoft" / "Edge" / "Application" / "msedge.exe"
         if edge.is_file():
-            # Only the new browser and its native messaging hosts inherit this batch.
-            subprocess.Popen([edge, "--no-startup-window"], env={**os.environ, "PAPERMASTER_EDGE_BATCH": batch},
+            origin, = json.loads(manifest.read_text(encoding="utf-8-sig"))["allowed_origins"]
+            if not re.fullmatch(r"chrome-extension://[a-p]{32}/", origin):
+                raise ValueError("Reinstall the PaperMaster browser connection.")
+            profile = Path(os.environ["LOCALAPPDATA"]) / "Microsoft" / "Edge" / "User Data"
+            subprocess.Popen([edge, "--headless=new", f"--user-data-dir={profile}", origin + "batch.html#" + batch],
+                             env={**os.environ, "PAPERMASTER_EDGE_BATCH": batch},
                              stdin=subprocess.DEVNULL,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              creationflags=subprocess.CREATE_NO_WINDOW)
             return
 
 
-def decide(batch, action):
-    state = {"confirm": "queued", "cancel": "cancelled"}[action]
-    if not database().exists():
-        raise ValueError("No download batches have been submitted.")
-    with closing(sqlite3.connect(database(), timeout=60)) as db, db:
-        updated = db.execute("UPDATE batches SET state=? WHERE id=? AND state='draft'", (state, batch))
-    if action == "confirm" and updated.rowcount:
+def connected(browser):
+    marker = database().parent / (browser + ".connected")
+    return marker.is_file() and time.time() - marker.stat().st_mtime < 10
+
+
+def needs_public_worker(papers):
+    return any(not p["urls"] or p.get("public_files") or
+               any(urlsplit(url).hostname not in PLATFORMS for url in p["urls"]) for p in papers)
+
+
+def browser_state(phase):
+    manifest = database().parent / "browser-host" / "host.json"
+    if manifest.is_file() or connected(find_papers.access().get("browser", "edge")):
+        return phase
+    return "paused_" + phase
+
+
+def launch(batch, state):
+    if state == "public":
+        command = [sys.executable]
+        if not getattr(sys, "frozen", False):
+            command.extend(["-m", "papermaster"])
+        subprocess.Popen([*command, "--process-download", batch], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    elif not state.startswith("paused_"):
         start_edge(batch)
-    result = status(batch)
-    if result["state"] != state and not (action == "confirm" and result["state"] in ("running", "complete")):
-        raise ValueError(f"Cannot {action} a batch in state {result['state']}.")
-    return result
+
+
+def decide(batch, action):
+    current = status(batch)
+    if action == "cancel":
+        with closing(queue()) as db, db:
+            db.execute("""UPDATE batches SET state='cancelled',updated=unixepoch()
+                          WHERE id=? AND state!='complete'""", (batch,))
+        result = status(batch)
+        if result["state"] == "complete":
+            raise ValueError("This batch already finished.")
+        return result
+    if current["state"] == "cancelled":
+        raise ValueError("Cannot confirm a cancelled batch.")
+    if current["state"] == "draft":
+        state = "public" if needs_public_worker(current["papers"]) else browser_state("queued")
+        with closing(queue()) as db, db:
+            updated = db.execute("UPDATE batches SET state=?,updated=unixepoch() WHERE id=? AND state='draft'",
+                                 (state, batch))
+        if updated.rowcount:
+            launch(batch, state)
+    return status(batch)
 
 
 def resume(batch):
     """Resume interrupted requests in the approving browser profile."""
     current = status(batch)
+    if current["state"] == "paused":
+        phase = current["phase"]
+        if phase != "public" and browser_state(phase) != phase:
+            return current
+        with closing(queue()) as db, db:
+            updated = db.execute("""UPDATE batches SET state=?,updated=unixepoch()
+                                    WHERE id=? AND state=?""", (phase, batch, "paused_" + phase))
+        if updated.rowcount:
+            launch(batch, phase)
+        return status(batch)
     if current["state"] != "complete":
         raise ValueError("Only finished attempts can be resumed.")
     pending, sign_in = set(), set()
@@ -257,7 +325,7 @@ def resume(batch):
     for index, paper in enumerate(current["papers"]):
         if paper.get("status") != "failed":
             continue
-        for error in paper["errors"]:
+        for error in paper.get("errors", []):
             domain = urlsplit(error["source"]).hostname
             if domain not in PLATFORMS:
                 continue
@@ -278,39 +346,54 @@ def resume(batch):
         pending.update(index for index, domain in paused if domain in sign_in)
         for index in pending:
             results[index] = None
-        updated = db.execute("""UPDATE batches SET state=?,results=?,stopped=?
+        state = browser_state("resuming" if sign_in else "running")
+        updated = db.execute("""UPDATE batches SET state=?,results=?,stopped=?,updated=unixepoch()
                       WHERE id=? AND state='complete' AND owner IS NOT NULL AND results=?""",
-                   ("resuming" if sign_in else "running", json.dumps(results), json.dumps(stopped), batch, saved))
+                   (state, json.dumps(results), json.dumps(stopped), batch, saved))
     if updated.rowcount:
-        start_edge(batch)
+        launch(batch, state)
     return status(batch)
 
 
 def status(batch):
     if not database().exists():
         raise ValueError("No download batches have been submitted.")
-    with closing(sqlite3.connect(database())) as db:
-        row = db.execute("SELECT state,papers,results FROM batches WHERE id=?", (batch,)).fetchone()
-    if not row:
-        raise ValueError("Unknown download batch.")
-    papers, results = json.loads(row[1]), json.loads(row[2])
+    with closing(queue()) as db, db:
+        row = db.execute("SELECT state,papers,results,updated,library FROM batches WHERE id=?", (batch,)).fetchone()
+        if not row:
+            raise ValueError("Unknown download batch.")
+        state, items, saved, updated, library = row
+        phase = state.removeprefix("paused_")
+        connection = {}
+        if phase in ("queued", "running", "resuming"):
+            browser = find_papers.access().get("browser", "edge")
+            connection = {"browser": browser, "connected": connected(browser)}
+        timeout = {"running": 240, "public": 240}.get(state)
+        if state in ("queued", "resuming"):
+            timeout = 30 if connection["connected"] else 8
+        if timeout and int(time.time()) - updated >= timeout:
+            changed = db.execute("""UPDATE batches SET state='paused_' || state
+                                    WHERE id=? AND state=? AND updated=?""", (batch, state, updated))
+            if changed.rowcount:
+                state = "paused_" + state
+    papers, results = json.loads(items), json.loads(saved)
     for paper, result in zip(papers, results):
         if result:
             paper.update(result)
-    return {"batch": batch, "state": row[0], "total": len(papers),
-            "completed": len(results) - results.count(None), "papers": papers}
+    report = {"batch": batch, "state": state, "total": len(papers), "library": library,
+              "completed": len(results) - results.count(None), "papers": papers}
+    if state == "cancelled":
+        report["instruction"] = "Remaining papers cancelled. A transfer already in progress may finish."
+    if state.startswith("paused_"):
+        report.update(state="paused", phase=phase, recovery=f"Run papermaster download resume {batch} or cancel this batch.")
+    report.update(connection)
+    if connection.get("connected") is False:
+        report["instruction"] = ("Open School access in PaperMaster, install or update browser components, "
+                                 "then open the same browser profile and check the extension connection.")
+    return report
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest="action", required=True)
-    commands.add_parser("submit", help="Prepare a draft for review in chat without downloading files").add_argument(
-        "file", help="JSON array of selected search results or digital object identifiers, or - for standard input")
-    commands.add_parser("confirm", help="Queue this draft only after the user approves it in chat").add_argument("batch")
-    commands.add_parser("cancel", help="Discard this draft without downloading files").add_argument("batch")
-    commands.add_parser("resume", help="Resume interrupted institutional access or timed out transfers").add_argument("batch")
-    commands.add_parser("status", help="Check the batch and each import result").add_argument("batch")
-    args = parser.parse_args()
+def download(args):
     if args.action == "status":
         return status(args.batch)
     if args.action == "resume":
@@ -318,12 +401,4 @@ def main():
     if args.action in ("confirm", "cancel"):
         return decide(args.batch, args.action)
     data = sys.stdin.buffer.read() if args.file == "-" else Path(args.file).read_bytes()
-    return submit(json.loads(data))
-
-
-if __name__ == "__main__":
-    sys.stdout.reconfigure(encoding="utf-8")
-    try:
-        print(json.dumps(main(), ensure_ascii=False))
-    except (OSError, ValueError, KeyError, sqlite3.Error) as error:
-        sys.exit(str(error))
+    return submit(json.loads(data), args.library)

@@ -245,6 +245,19 @@ class ShareImportTests(unittest.TestCase):
         self.assertEqual(again["skipped"], 1)
         self.assertEqual(self.destination.get(identifier)["revision"], 2)
 
+    def test_shared_preprint_recognizes_a_renamed_publication(self):
+        self.create_document(self.source, "0001", "New wording", "Later revision", doi="10.48550/arxiv.2301.12345v3")
+        self.create_document(self.destination, "0002", "Working title", "Earlier revision", doi="10.48550/arxiv.2301.12345")
+        self.create_document(self.destination, "0003", "Final title", "Published paper")
+        self.destination.replace_document("0002", "0003", 1)
+        bundle = self.export_source()
+        item = self.destination.inspect_bundle(bundle)["documents"][0]
+        self.assertEqual(item["status"], "same_paper")
+        self.assertEqual(item["existing"]["id"], "0003")
+        self.assertEqual(self.destination.import_bundle(bundle)["skipped"], 1)
+        choice = {item["key"]: {**item["existing"], "resolution": "keep-both"}}
+        self.assertEqual(self.destination.import_bundle(bundle, choice)["imported"], 1)
+
     def test_different_file_same_doi_requires_a_separate_record(self):
         self.create_document(
             self.source, "0001", "Shared study", "Shared evidence", doi="10.1000/shared",

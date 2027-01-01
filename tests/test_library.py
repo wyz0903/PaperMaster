@@ -54,6 +54,88 @@ class LibraryBehaviorTests(unittest.TestCase):
         self.assertEqual(results[0]["id"], results[1]["id"])
         self.assertEqual(len(list((self.library.root / "papers").iterdir())), 1)
 
+    def test_renamed_preprint_reuses_retained_publication(self):
+        import pymupdf
+
+        def manuscript(name, heading, metadata):
+            path = self.workspace / name
+            with pymupdf.open() as pdf:
+                pdf.new_page().insert_text((40, 60), heading)
+                pdf.save(path)
+            return self.library.import_pdf(path, metadata)
+
+        old = manuscript("old.pdf", "First study", {"title": "First study", "version_type": "preprint",
+                         "doi": "10.48550/arXiv.2312.12345"})
+        final = manuscript("final.pdf", "Published study", {"title": "Published study", "version_type": "published",
+                           "doi": "10.1111/final", "source_urls": ["https://arxiv.org/abs/2312.12345v2"]})
+        self.assertTrue(final["created"])
+        self.assertEqual(self.library.duplicates()[0]["match"], "arxiv")
+        self.library.replace_document(old["id"], final["id"], 1)
+        renamed = manuscript("new.pdf", "New study\narXiv:2312.12345v3 [cs.RO] 10 Jan 2024", {})
+        self.assertEqual(renamed["id"], final["id"])
+        self.assertFalse(renamed["created"])
+        extra = manuscript("extended.pdf", "New study", {"title": "New study", "doi": "10.1111/extended",
+                           "version_type": "published", "source_urls": ["https://arxiv.org/abs/2312.12345"]})
+        self.assertTrue(extra["created"])
+
+    def test_previous_identifier_links_to_the_active_copy_only_after_replacement(self):
+        source = self.create_pdf()
+        self.library.add({"id": "old", "title": "Old title", "doi": "10.48550/arxiv.2312.12345"})
+        final = self.library.import_pdf(source, {"title": "Published title", "version_type": "published"})
+        self.library.replace_document("old", final["id"], 1)
+        import pymupdf
+        path = self.workspace / "renamed.pdf"
+        with pymupdf.open() as pdf:
+            pdf.new_page().insert_text((30, 60), "Updated title")
+            pdf.save(path)
+        result = self.library.import_pdf(path, {"title": "Updated title", "source_urls": [
+            "https://arxiv.org/pdf/2312.12345v3.pdf"]})
+        self.assertEqual(result["id"], final["id"])
+        self.assertEqual(self.library.stats()["active_documents"], 1)
+        self.assertEqual(len(list((self.library.root / "papers").glob("*.pdf"))), 1)
+
+    def test_revised_abstract_requires_matching_authors_and_consistent_identifiers(self):
+        import pymupdf
+        abstract = " ".join(f"Feedback control experiment number {number} used fixed sampling." for number in range(12))
+        first = self.library.import_pdf(self.create_pdf(), {"title": "Published title",
+            "authors": ["Anne Lin", "Tao Lee"], "abstract": abstract, "version_type": "published",
+            "doi": "10.1234/publication", "source_urls": ["https://arxiv.org/abs/2301.10000"]})
+        second = self.workspace / "other.pdf"
+        with pymupdf.open() as pdf:
+            pdf.new_page().insert_text((30, 60), "Another study")
+            pdf.save(second)
+        metadata = {"title": "Original title", "authors": ["Lee, Tao", "Lin, Anne"], "abstract": abstract}
+        self.assertEqual(self.library.import_pdf(second, metadata)["id"], first["id"])
+        metadata["abstract"] = abstract.replace("fixed", "constant", 2)
+        self.assertEqual(self.library.import_pdf(second, metadata)["id"], first["id"])
+        self.assertTrue(self.library.import_pdf(second, metadata | {"doi": "10.48550/arxiv.2301.20000"})["created"])
+        with pymupdf.open() as pdf:
+            pdf.new_page().insert_text((30, 60), "Unrelated research")
+            pdf.save(second)
+        metadata["authors"] = ["Anne Lin", "Yun Wang"]
+        self.assertTrue(self.library.import_pdf(second, metadata)["created"])
+
+    def test_digital_object_identifier_does_not_block_an_upgrade(self):
+        import pymupdf
+        old = self.library.import_pdf(self.create_pdf(), {"title": "Working title", "version_type": "accepted",
+            "doi": "10.1234/accepted", "source_urls": ["https://doi.org/10.1234/unrelated"]})
+        path = self.workspace / "published.pdf"
+        with pymupdf.open() as pdf:
+            pdf.new_page().insert_text((30, 60), "Renamed publication")
+            pdf.save(path)
+        final = self.library.import_pdf(path, {"title": "Renamed publication", "version_type": "published",
+            "doi": "https://doi.org/10.1234/ACCEPTED"})
+        self.assertTrue(final["created"])
+        self.library.replace_document(old["id"], final["id"], 1)
+        with pymupdf.open() as pdf:
+            pdf.new_page().insert_text((30, 60), "Different heading\nDOI: 10.1234/accepted")
+            pdf.save(path)
+        self.assertEqual(self.library.import_pdf(path)["id"], final["id"])
+        address = "https://example.org/en/article/doi/10.1234/ACCEPTED?lang=en"
+        linked = self.library.import_pdf(path, {"title": "Translated heading", "doi": "", "source_urls": [address]})
+        self.assertEqual(linked["id"], final["id"])
+        self.assertTrue(self.library.import_pdf(path, {"doi": "10.1234/unrelated"})["created"])
+
     def test_stale_editor_cannot_replace_newer_metadata(self):
         self.library.add({"id": "paper", "title": "Original title"})
         first_editor = self.library.get("paper")
