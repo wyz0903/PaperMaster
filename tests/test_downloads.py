@@ -90,6 +90,9 @@ class PublicDownloadTests(unittest.TestCase):
         report = download_papers.decide(batch, "confirm")
         self.assertEqual((report["state"], report["phase"]), ("paused", "queued"))
         self.assertIn("School access", report["instruction"])
+        self.assertIn(install.EDGE_STORE, report["instruction"])
+        with patch.object(download_papers.find_papers, "access", return_value={"browser": "chrome"}):
+            self.assertNotIn(install.EDGE_STORE, download_papers.status(batch)["instruction"])
         self.assertIn(batch, report["recovery"])
         self.assertEqual(download_papers.resume(batch)["state"], "paused")
         self.worker.assert_not_called()
@@ -303,7 +306,9 @@ class DownloadTests(unittest.TestCase):
                 return launch(args, **options)
             self.assertIn("--headless=new", args)
             self.assertIn(f"--user-data-dir={folder / 'Microsoft' / 'Edge' / 'User Data'}", args)
-            args[1:1] = ["--no-first-run", "--proxy-server=http://127.0.0.1:9", f"--load-extension={extension}"]
+            # Keep the test attached to the process that owns the temporary profile.
+            args[1:1] = ["--edge-skip-compat-layer-relaunch", "--no-first-run",
+                         "--proxy-server=http://127.0.0.1:9", f"--load-extension={extension}"]
             processes.append(launch(args, **options))
             return processes[0]
 

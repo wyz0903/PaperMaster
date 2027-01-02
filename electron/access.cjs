@@ -3,6 +3,7 @@ const { once } = require('node:events');
 const { existsSync, statSync } = require('node:fs');
 const path = require('node:path');
 const platforms = require('../browser/extension/platforms.json');
+const edgeStore = 'https://microsoftedge.microsoft.com/addons/detail/papermaster/imadcnobafkadobmeccflnndmbhcfann';
 const defaultPlatform = 'ieeexplore.ieee.org';
 const university = 'Zhejiang University of Technology';
 const universityId = 'https://idp.zjut.edu.cn/idp/shibboleth';
@@ -47,13 +48,16 @@ function platformAddress({ platform = defaultPlatform, institution, entityId }) 
   return entity && login ? login.replace('{entity}', encodeURIComponent(entity)) : 'https://' + platform + '/';
 }
 
-async function openPlatform(settings) {
-  const { browser } = settings;
+async function openBrowser(browser, url) {
   const executable = browserPath(browser);
   if (!executable) throw new Error('未找到所选浏览器，请先安装或改用另一款浏览器。');
-  const child = spawn(executable, [platformAddress(settings)], { detached: true, stdio: 'ignore' });
+  const child = spawn(executable, [url], { detached: true, stdio: 'ignore' });
   await once(child, 'spawn');
   child.unref();
+}
+
+function openPlatform(settings) {
+  return openBrowser(settings.browser, platformAddress(settings));
 }
 
 function connectionStatus(browser) {
@@ -62,11 +66,16 @@ function connectionStatus(browser) {
   if (last && Date.now() - last.mtimeMs < 10000) return '扩展已连接。请在所选浏览器中登录出版平台。';
   if (!existsSync(path.join(directory, 'browser-host', 'host.json')))
     return '尚未安装浏览器组件。仅使用公开全文时可跳过。';
-  return '未检测到连接。请打开已启用扩展的浏览器个人资料，等待几秒后重新检测。升级后请更新组件并重新加载扩展。';
+  return '未检测到连接。请在当前浏览器个人资料中启用扩展，等待几秒后重新检测。';
 }
 
 async function setupAccess(directory, action, settings) {
   if (action === 'check') return connectionStatus(settings.browser);
+  if (action === 'store') {
+    if (settings.browser !== 'edge') throw new Error('请先选择 Microsoft Edge。');
+    await openBrowser('edge', edgeStore);
+    return '请在商店中点击“获取”并添加扩展。已安装时请确认扩展已启用，然后检测连接并保存。';
+  }
   const executable = path.join(directory, 'PaperMasterBrowser', 'PaperMasterBrowser.exe');
   if (!existsSync(executable)) throw new Error('未找到浏览器组件，请安装完整版 PaperMaster。');
   const install = action === 'install';
@@ -78,7 +87,7 @@ async function setupAccess(directory, action, settings) {
   if (!install && code === 2) return '已取消，原有账号未改动。';
   if (code !== 0) throw new Error(install ? '安装失败，请完全退出浏览器后重试。' : '保存失败，请检查 Windows 凭据管理器。');
   if (install && settings.browser === 'edge')
-    return '本地组件已安装。请在 Microsoft Edge 加载项商店搜索并启用 PaperMaster，然后检测连接。商店版与本地版只需启用一个。';
+    return '本地组件已安装。请从 Edge 商店添加扩展，再检测连接并保存。已安装本地版时，请只启用商店版。';
   return install ? '本地组件已安装，扩展尚需在浏览器中启用。请在 ' + settings.browser + '://extensions 打开开发人员模式，选择“加载解压缩的扩展”，再选择 ' +
     path.join(process.env.LOCALAPPDATA, 'PaperMaster', 'extension') + '。已有扩展请点“重新加载”。' :
     '账号已存入 Windows 凭据管理器。请勾选自动登录并保存设置。';

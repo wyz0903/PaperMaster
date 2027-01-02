@@ -55,7 +55,7 @@ class HostTests(unittest.TestCase):
             library.assert_not_called()
 
 
-@unittest.skipUnless(os.environ.get("PAPERMASTER_TEST_EXTENSION"), "Requires Playwright Chromium")
+@unittest.skipUnless(os.environ.get("PAPERMASTER_TEST_EXTENSION"), "Requires Playwright and Microsoft Edge")
 class ExtensionTests(unittest.TestCase):
     def wait_for_reply(self, page, worker, expression, seconds=45):
         deadline = time.monotonic() + seconds
@@ -110,7 +110,7 @@ class ExtensionTests(unittest.TestCase):
                 };
                 """
             worker.write_text(fixture + worker.read_text(encoding="utf-8"), encoding="utf-8")
-            browser = driver.chromium.launch_persistent_context(folder / "profile", headless=True, channel="chromium",
+            browser = driver.chromium.launch_persistent_context(folder / "profile", headless=True, channel="msedge",
                 args=[f"--disable-extensions-except={extension}", f"--load-extension={extension}",
                       "--proxy-server=http://127.0.0.1:9"])
             try:
@@ -295,7 +295,7 @@ class ExtensionTests(unittest.TestCase):
                 };
                 """
             worker.write_text(fixture + worker.read_text(encoding="utf-8"), encoding="utf-8")
-            browser = driver.chromium.launch_persistent_context(folder / "profile", headless=True, channel="chromium",
+            browser = driver.chromium.launch_persistent_context(folder / "profile", headless=True, channel="msedge",
                 args=[f"--disable-extensions-except={extension}", f"--load-extension={extension}",
                       "--proxy-server=http://127.0.0.1:9"])
             try:

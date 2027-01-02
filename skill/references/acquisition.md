@@ -10,7 +10,7 @@ Compare candidates with `papermaster search "10.…" --field doi --phrase --fiel
 
 ## Confirm one list in chat
 
-Use PaperMaster 1.10.1. Public files need only the installed command. For subscription access, connect the optional extension in School access. Honor requests for links only or no library changes. Select the papers first. Run `papermaster download submit selected.json` once. Use `submit -` to read standard input. The input is a JSON array of selected `papermaster find` records, digital object identifiers or objects such as these.
+Use PaperMaster 1.10.2. Public files need only the installed command. For subscription access, install the browser components in School access and enable the extension in the selected browser. For Edge, use [PaperMaster on Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/papermaster/imadcnobafkadobmeccflnndmbhcfann). Check the connection and save. Honor requests for links only or no library changes. Select the papers first. Run `papermaster download submit selected.json` once. Use `submit -` to read standard input. The input is a JSON array of selected `papermaster find` records, digital object identifiers or objects such as these.
 
 ```json
 [

@@ -94,7 +94,7 @@ test('all publisher targets have explicit permissions and verified full-text add
   assert.equal(received.at(-1).error, 'redirect');
 });
 
-test('manual sign-in opens only the publisher address in the normal browser profile', async t => {
+test('school access opens only the publisher or the fixed Edge Add-ons listing', async t => {
   const { EventEmitter } = require('node:events');
   const child = Object.assign(new EventEmitter(), { unref() {} });
   const spawn = t.mock.method(require('node:child_process'), 'spawn', () => {
@@ -104,9 +104,15 @@ test('manual sign-in opens only the publisher address in the normal browser prof
   t.mock.method(require('node:fs'), 'existsSync', () => true);
   t.mock.property(process, 'env', { ...process.env, ProgramFiles: 'Programs' });
   delete require.cache[require.resolve('../electron/access.cjs')];
-  const { openPlatform } = require('../electron/access.cjs');
+  const { openPlatform, setupAccess } = require('../electron/access.cjs');
   for (const browser of ['chrome', 'edge']) await openPlatform({ browser, institution: '' });
   for (const call of spawn.mock.calls) assert.deepEqual(call.arguments[1], ['https://ieeexplore.ieee.org/']);
+  await assert.rejects(setupAccess('', 'store', { browser: 'chrome' }), /Edge/);
+  await setupAccess('', 'store', { browser: 'edge', url: 'https://example.org' });
+  assert.equal(spawn.mock.callCount(), 3);
+  const [executable, args] = spawn.mock.calls[2].arguments;
+  assert.equal(require('node:path').basename(executable), 'msedge.exe');
+  assert.deepEqual(args, ['https://microsoftedge.microsoft.com/addons/detail/papermaster/imadcnobafkadobmeccflnndmbhcfann']);
 });
 
 test('school access distinguishes a recent connection from missing or stale components', async () => {

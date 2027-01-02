@@ -392,8 +392,11 @@ def status(batch):
         report.update(state="paused", phase=phase, recovery=f"Run papermaster download resume {batch} or cancel this batch.")
     report.update(connection)
     if connection.get("connected") is False:
-        report["instruction"] = ("Open School access in PaperMaster, install or update browser components, "
-                                 "then open the same browser profile and check the extension connection.")
+        instruction = "Open School access in PaperMaster and install or update the browser components. "
+        if connection["browser"] == "edge":
+            from browser.install import EDGE_STORE
+            instruction += f"Enable PaperMaster in Microsoft Edge from {EDGE_STORE}. "
+        report["instruction"] = instruction + "Check the connection in the same browser profile and save."
     return report
 
 

@@ -441,7 +441,7 @@ $('access-form').oninput = () => {
 async function setupAccess(action, button, result) {
   button.disabled = true;
   result.hidden = false;
-  result.textContent = { install: '正在安装浏览器组件…', account: '请在 Windows 凭据窗口填写学校账号。', check: '正在检测连接…' }[action];
+  result.textContent = { install: '正在安装浏览器组件…', store: '正在打开 Edge 商店…', account: '请在 Windows 凭据窗口填写学校账号。', check: '正在检测连接…' }[action];
   try {
     const browser = $('access-browser').value;
     const message = await api.setupAccess(action, { browser, institution: $('institution').value });
@@ -454,6 +454,7 @@ async function setupAccess(action, button, result) {
   }
 }
 function checkConnection() {
+  $('edge-setup').hidden = $('access-browser').value !== 'edge';
   return setupAccess('check', $('access-check'), $('connection-result'));
 }
 $('access-check').onclick = checkConnection;
@@ -464,6 +465,7 @@ $('access-browser').onchange = () => {
 $('first-skill').onclick = () => run(openSkillDialog);
 $('first-access').onclick = () => run(openAccessDialog);
 $('access-install').onclick = () => setupAccess('install', $('access-install'), $('install-result'));
+$('access-store').onclick = () => setupAccess('store', $('access-store'), $('install-result'));
 $('access-account').onclick = () => setupAccess('account', $('access-account'), $('account-result'));
 $('access-form').onsubmit = async event => {
   event.preventDefault();

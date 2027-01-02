@@ -6,10 +6,13 @@ Use your normal browser profile for a paper you are authorized to download and s
 
 Independent public files can be downloaded without browser components. Use the following steps only for browser sessions.
 
-1. Install PaperMaster. In the desktop **School access** dialog, choose Microsoft Edge or Google Chrome. Close that browser for the installation and select **Install or update browser components**. This registers the local host for your Windows account.
-2. For Microsoft Edge, use PaperMaster 1.10.1 or later and enable PaperMaster from Microsoft Edge Add-ons when available. For Google Chrome or local testing before store approval, open `edge://extensions` or `chrome://extensions`, turn on Developer mode and choose **Load unpacked**. Select `%LOCALAPPDATA%\PaperMaster\extension`. For an existing installation select **Reload**. Review access to the listed publisher sites. Select the extension on a blank page to check the local connection. An **OK** badge confirms that the browser can reach the host. Check the connection in School access and save the selected browser.
-3. Enter your institution in **School access**. Choose a platform and select **Save and go to sign-in**. Use the university's official institutional login. Confirm that access is attributed to your institution. Each publisher has its own session and subscription coverage.
-4. For background downloads with a research agent, install the agent skill from the Help menu. The installer can set up Codex and Claude Code. Restart the client after installation. Leave Google Chrome running if selected. Microsoft Edge can start on demand.
+1. [Install the Windows desktop app](https://github.com/wyz0903/PaperMaster/releases/latest). Close the selected browser. In **School access**, choose your browser and select **Install or update browser components**. This registers the local host for your Windows account. Repeat this step if upgrading from a desktop version before 1.10.1.
+2. Enable the extension in the browser profile you use for publisher access.
+   - **Microsoft Edge** requires PaperMaster 1.10.1 or later. In 1.10.2, select **Get extension from Edge Add-ons** or open [PaperMaster on Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/papermaster/imadcnobafkadobmeccflnndmbhcfann) in Edge. Select **Get** and confirm the requested permissions. Disable any previously loaded local copy. Developer mode is unnecessary.
+   - **Google Chrome** users can open `chrome://extensions`, enable Developer mode, choose **Load unpacked** and select `%LOCALAPPDATA%\PaperMaster\extension`. Select **Reload** after updating the local files.
+3. Select the PaperMaster toolbar icon on a blank page. An **OK** badge confirms that the browser can reach the local host. In **School access**, check the connection and save.
+4. Enter your institution in **School access**. Choose a platform and select **Save and go to sign-in**. Use the university's official institutional login. Confirm that access is attributed to your institution. Each publisher has its own session and subscription coverage.
+5. For background downloads with a research agent, install the agent skill from the Help menu. The installer can set up Codex and Claude Code. Restart the client after installation. Leave Google Chrome running if selected. Microsoft Edge can start on demand.
 
 For a source build, run `python packaging/build_browser.py` with PyInstaller and pywin32 installed, then `python build/browser/dist/install.py --browser edge`. Use `--browser chrome` for Google Chrome.
 

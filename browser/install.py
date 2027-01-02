@@ -9,7 +9,9 @@ import shutil
 ROOT = Path(__file__).resolve().parent
 NAME = "org.papermaster.browser"
 ORIGIN = "chrome-extension://akagfbddippfkomgafbhioaibfajfoml/"
-EDGE_ORIGIN = "chrome-extension://imadcnobafkadobmeccflnndmbhcfann/"
+EDGE_ID = "imadcnobafkadobmeccflnndmbhcfann"
+EDGE_ORIGIN = f"chrome-extension://{EDGE_ID}/"
+EDGE_STORE = f"https://microsoftedge.microsoft.com/addons/detail/papermaster/{EDGE_ID}"
 ALLOWED_ORIGINS = (EDGE_ORIGIN, ORIGIN)
 
 
@@ -31,7 +33,7 @@ def install(browser, root=ROOT):
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, key) as registry:
         winreg.SetValueEx(registry, "", 0, winreg.REG_SZ, str(manifest))
     if browser == "edge":
-        print("Enable PaperMaster from Microsoft Edge Add-ons. For a local build, load " + str(extension))
+        print(f"Install PaperMaster in Microsoft Edge from {EDGE_STORE}")
     else:
         print(f"Select Load unpacked in chrome://extensions and choose {extension}")
 
