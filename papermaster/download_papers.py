@@ -242,9 +242,13 @@ def start_edge(batch):
             continue
         edge = Path(os.environ[variable]) / "Microsoft" / "Edge" / "Application" / "msedge.exe"
         if edge.is_file():
-            origin, = json.loads(manifest.read_text(encoding="utf-8-sig"))["allowed_origins"]
-            if not re.fullmatch(r"chrome-extension://[a-p]{32}/", origin):
+            from browser.install import ALLOWED_ORIGINS
+            origins = json.loads(manifest.read_text(encoding="utf-8-sig"))["allowed_origins"]
+            if not origins or any(item not in ALLOWED_ORIGINS for item in origins):
                 raise ValueError("Reinstall the PaperMaster browser connection.")
+            marker = database().parent / "edge.connected"
+            previous = marker.read_text(encoding="utf-8") if marker.is_file() else ""
+            origin = previous if previous in origins else origins[0]
             profile = Path(os.environ["LOCALAPPDATA"]) / "Microsoft" / "Edge" / "User Data"
             subprocess.Popen([edge, "--headless=new", f"--user-data-dir={profile}", origin + "batch.html#" + batch],
                              env={**os.environ, "PAPERMASTER_EDGE_BATCH": batch},

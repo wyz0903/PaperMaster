@@ -2,7 +2,7 @@
 
 ## Submission files
 
-Run `python packaging/build_browser.py` in the Windows build environment. Select the `PaperMaster-Edge-1.6.0.zip` file in `dist` for Partner Center. Upload `assets/icon128.png` as the listing logo. The package contains its manifest at the root and omits the development key. Use English for the listing and select Hidden visibility for the initial distribution.
+Run `python packaging/build_browser.py` in the Windows build environment. Select the `PaperMaster-Edge-1.6.0.zip` file in `dist` for Partner Center. Upload `assets/icon128.png` as the listing logo. The package contains its manifest at the root and omits the development key. Use English for the listing and select Public visibility. The Edge Add-ons store identifier is `0RDCK9MD791F` and the extension identifier is `imadcnobafkadobmeccflnndmbhcfann`.
 
 ## Listing copy
 
@@ -12,11 +12,13 @@ Run `python packaging/build_browser.py` in the Windows build environment. Select
 
 **Description**
 
-Save academic papers to your personal PaperMaster library on Windows. Open a supported article in Microsoft Edge and select PaperMaster to save an authorized full text. You can also approve a list in a connected research assistant and let PaperMaster retrieve the papers in the background. Check progress on the extension icon and review each result with your assistant.
+Save academic papers from Microsoft Edge to your personal PaperMaster library on Windows. This extension requires the PaperMaster desktop application with support for the Edge Add-ons version. The desktop interface is in Simplified Chinese.
 
-PaperMaster works with IEEE Xplore, ScienceDirect, Springer Nature Link, Nature, Wiley Online Library, ACM Digital Library, ACS Publications, Taylor & Francis Online and SAGE Journals. It uses the access available to your browser profile. Your institution may ask you to sign in or complete verification. Subscription coverage and publisher terms apply.
+Open a supported article and select PaperMaster on the toolbar to save an authorized full text. For several papers, review and approve the list in your connected research assistant. PaperMaster then retrieves the requested articles in the background. Check the extension badge for progress and review individual results with your assistant.
 
-Install PaperMaster 1.10.0 for Windows and register the browser components under School access. Choose Microsoft Edge and save. Check the connection there after installing this extension. The desktop application is required for local imports.
+Supported sites include IEEE Xplore, ScienceDirect, Springer Nature Link, Nature, Wiley Online Library, ACM Digital Library, ACS Publications, Taylor & Francis Online and SAGE Journals. Availability depends on your access and the publisher’s terms. Your institution may require sign-in or additional verification. Optional saved-account sign-in is available for Zhejiang University of Technology.
+
+To connect, install the latest compatible Windows release from the project website. In PaperMaster, open School access (学校访问), select Microsoft Edge, install or update the browser components and save. Enable the extension in Edge. On a blank page, select the PaperMaster toolbar icon. An OK badge confirms the local connection.
 
 **Support** https://github.com/wyz0903/PaperMaster/issues
 
@@ -35,8 +37,8 @@ The extension runs packaged code. It processes website content, selected article
 
 ## Certification notes and release checks
 
-1. Register a Microsoft Edge developer account and upload the package as a draft. Confirm the assigned extension identifier. Set the exact store origin in `browser/install.py` and rebuild the Windows installer before testing the store build. The development host currently accepts only the unpacked extension identifier. Never allow arbitrary origins.
-2. Publish the privacy notice at a publicly accessible address, confirm the support address and provide a tested Windows installer link to reviewers. Use the assigned listing link for the desktop installation prompt. Verify both links before submission.
+1. Verify the extension identifier in Partner Center against the two exact origins in `browser/install.py`. The Edge Add-ons version requires PaperMaster 1.10.1 or later.
+2. Verify the [public privacy notice](https://github.com/wyz0903/PaperMaster/blob/main/browser/privacy.md), support address and Windows installer link before submission.
 3. Install that Windows build, choose Edge in School access, install the local connection and save. Enable the matching extension. On a blank page, select its toolbar action. The badge should read OK. In School access, check the connection.
 4. On a supported open article for which file saving is permitted, select the toolbar action. Refresh the desktop catalog after import. For an approved list, check that article requests run only after confirmation. No school credentials are required for the connection test. Use no real credentials in review notes.
-5. Test cancellation and an offline browser, then submit for certification. Share the hidden listing link only after approval.
+5. Test cancellation and an offline browser, then submit for certification. Check the public listing link after approval.

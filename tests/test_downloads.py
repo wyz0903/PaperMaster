@@ -16,7 +16,7 @@ from urllib.error import HTTPError, URLError
 
 import pymupdf
 
-from browser import collection, host
+from browser import collection, host, install
 from papermaster.library import Library
 from papermaster import download_papers, paper_network
 
@@ -217,7 +217,7 @@ class DownloadTests(unittest.TestCase):
     def test_only_approval_of_a_new_batch_starts_an_absent_edge(self):
         host_file = self.root.parent / "PaperMaster" / "browser-host" / "host.json"
         host_file.parent.mkdir(parents=True)
-        host_file.write_text(json.dumps({"allowed_origins": [host.ORIGIN]}))
+        host_file.write_text(json.dumps({"allowed_origins": install.ALLOWED_ORIGINS}))
         edge = self.root.parent / "Microsoft" / "Edge" / "Application" / "msedge.exe"
         edge.parent.mkdir(parents=True)
         edge.touch()
@@ -230,7 +230,7 @@ class DownloadTests(unittest.TestCase):
             download_papers.decide(draft, "confirm")
             profile = self.root.parent / "Microsoft" / "Edge" / "User Data"
             self.assertEqual(launch.call_args.args[0], [
-                edge, "--headless=new", f"--user-data-dir={profile}", host.ORIGIN + "batch.html#" + draft])
+                edge, "--headless=new", f"--user-data-dir={profile}", install.EDGE_ORIGIN + "batch.html#" + draft])
             self.assertEqual(launch.call_args.kwargs["env"]["PAPERMASTER_EDGE_BATCH"], draft)
             self.assertNotEqual(os.environ.get("PAPERMASTER_EDGE_BATCH"), draft)
             download_papers.decide(draft, "confirm")
@@ -238,6 +238,23 @@ class DownloadTests(unittest.TestCase):
             download_papers.decide(download_papers.submit([SECOND])["batch"], "confirm")
             launch.assert_called_once()
             self.assertEqual(processes.call_count, 2)
+
+    @unittest.skipUnless(os.name == "nt", "Edge background startup runs on Windows")
+    def test_edge_starts_with_the_last_connected_extension(self):
+        directory = self.root.parent / "PaperMaster"
+        manifest = directory / "browser-host" / "host.json"
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text(json.dumps({"allowed_origins": install.ALLOWED_ORIGINS}))
+        edge = self.root.parent / "Microsoft" / "Edge" / "Application" / "msedge.exe"
+        edge.parent.mkdir(parents=True)
+        edge.touch()
+        with patch.dict(os.environ, {"ProgramFiles": "", "ProgramFiles(x86)": ""}), \
+                patch.object(download_papers.find_papers, "access", return_value={"browser": "edge"}), \
+                patch("subprocess.check_output", return_value=b""), patch("subprocess.Popen") as launch:
+            for origin in (install.ORIGIN, install.EDGE_ORIGIN):
+                collection.watch("browser", self.events.append, lambda: {}, origin=origin)
+                download_papers.start_edge("test")
+                self.assertEqual(launch.call_args.args[0][-1], origin + "batch.html#test")
 
     def test_only_the_launching_batch_closes_edge_once_after_all_approved_downloads(self):
         first = download_papers.submit([FIRST])["batch"]
@@ -263,7 +280,7 @@ class DownloadTests(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, APPDATA=str(folder)))
         connection = folder / "PaperMaster" / "browser-host" / "host.json"
         connection.parent.mkdir(parents=True)
-        connection.write_text(json.dumps({"allowed_origins": [host.ORIGIN]}))
+        connection.write_text(json.dumps({"allowed_origins": [install.ORIGIN]}))
         (connection.parent.parent / "preferences.json").write_text('{"access":{"browser":"edge"}}')
         extension = folder / "extension"
         shutil.copytree(Path(host.__file__).parent / "extension", extension)

@@ -216,10 +216,12 @@ def process_next(db, owner, send, receive, institutional_sign_in=False):
     return batch
 
 
-def watch(owner, send, receive, institutional_sign_in=False, browser="edge"):
+def watch(owner, send, receive, institutional_sign_in=False, browser="edge", origin=None):
     path = database()
     marker = path.parent / (browser + ".connected")
     marker.parent.mkdir(parents=True, exist_ok=True)
+    if origin:
+        marker.write_text(origin, encoding="utf-8")
     launch = os.environ.get("PAPERMASTER_EDGE_BATCH")
     close_edge = None
     while True:

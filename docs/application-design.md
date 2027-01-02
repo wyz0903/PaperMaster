@@ -1,4 +1,4 @@
-# PaperMaster 1.10.0 application design
+# PaperMaster 1.10.1 application design
 
 PaperMaster stores original research documents and retrieves evidence for research agents. The agent formulates the question, inspects the returned pages and interprets the evidence for the current task. The desktop and command line use the same library operations.
 

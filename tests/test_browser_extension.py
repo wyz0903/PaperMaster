@@ -8,7 +8,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from browser import host
+from browser import host, install
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,6 +20,17 @@ FORM = """<form id="fm1" method="post" action="/cas/login">
 
 
 class HostTests(unittest.TestCase):
+    def test_only_packaged_and_local_extensions_can_contact_host(self):
+        for origin in (*install.ALLOWED_ORIGINS, "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/"):
+            with patch("sys.argv", ["PaperMasterBrowser", origin]), patch("sys.stdin.isatty", return_value=False), \
+                    patch("sys.stdout.isatty", return_value=False), patch.object(host, "send") as send, \
+                    patch.object(host, "receive", return_value={"type": "check"}):
+                host.main()
+                if origin in install.ALLOWED_ORIGINS:
+                    send.assert_called_once_with({"status": "connected"})
+                else:
+                    send.assert_not_called()
+
     def test_account_only_for_supported_school_and_login_page(self):
         with patch.object(host.school_login, "account", return_value=("example", "fixture")) as account, \
                 patch.object(host.find_papers, "access", return_value={}) as settings:
@@ -289,7 +300,7 @@ class ExtensionTests(unittest.TestCase):
                       "--proxy-server=http://127.0.0.1:9"])
             try:
                 target = browser.service_workers[0] if browser.service_workers else browser.wait_for_event("serviceworker")
-                self.assertTrue(target.url.startswith(host.ORIGIN))
+                self.assertTrue(target.url.startswith(install.ORIGIN))
                 page = browser.new_page()
                 self.exercise(page, target)
             finally:

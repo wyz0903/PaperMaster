@@ -1,4 +1,4 @@
-# PaperMaster 1.10.0 command reference
+# PaperMaster 1.10.1 command reference
 
 Check `papermaster --version` and select the library with `--library DIRECTORY` before the command, `PAPERMASTER_LIBRARY` or the default directory `%USERPROFILE%\PaperMasterLibrary`. Back up schema 5 before opening it for writing. The desktop and `papermaster library status` upgrade it to schema 6. PowerShell can use `& $env:PAPERMASTER_EXE`. Keep leading zeros in document identifiers.
 

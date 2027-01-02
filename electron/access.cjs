@@ -77,6 +77,8 @@ async function setupAccess(directory, action, settings) {
   const [code] = await once(child, 'exit');
   if (!install && code === 2) return '已取消，原有账号未改动。';
   if (code !== 0) throw new Error(install ? '安装失败，请完全退出浏览器后重试。' : '保存失败，请检查 Windows 凭据管理器。');
+  if (install && settings.browser === 'edge')
+    return '本地组件已安装。请在 Microsoft Edge 加载项商店搜索并启用 PaperMaster，然后检测连接。商店版与本地版只需启用一个。';
   return install ? '本地组件已安装，扩展尚需在浏览器中启用。请在 ' + settings.browser + '://extensions 打开开发人员模式，选择“加载解压缩的扩展”，再选择 ' +
     path.join(process.env.LOCALAPPDATA, 'PaperMaster', 'extension') + '。已有扩展请点“重新加载”。' :
     '账号已存入 Windows 凭据管理器。请勾选自动登录并保存设置。';

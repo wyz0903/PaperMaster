@@ -6,7 +6,7 @@ import sqlite3
 import struct
 import sys
 
-from browser.install import ORIGIN, install
+from browser.install import ALLOWED_ORIGINS, install
 from papermaster import find_papers, school_login
 
 
@@ -73,14 +73,14 @@ def main():
         if not school_login.prompt_account():
             sys.exit(2)
         return
-    if sys.argv[1:2] != [ORIGIN] or sys.stdin.isatty() or sys.stdout.isatty():
+    if len(sys.argv) < 2 or sys.argv[1] not in ALLOWED_ORIGINS or sys.stdin.isatty() or sys.stdout.isatty():
         return
     try:
         request = receive()
         if request.get("type") == "watch" and re.fullmatch("[0-9a-f-]{36}", request.get("owner", "")):
             from browser.collection import watch
             watch(request["owner"], send, receive, request.get("institutionalSignIn") is True,
-                  "chrome" if request.get("browser") == "chrome" else "edge")
+                  "chrome" if request.get("browser") == "chrome" else "edge", sys.argv[1])
         else:
             send(respond(request))
     except (EOFError, BrokenPipeError):
